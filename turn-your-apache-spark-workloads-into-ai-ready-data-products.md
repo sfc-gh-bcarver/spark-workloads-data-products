@@ -1,7 +1,7 @@
 author: Brandon Carver
 id: turn-your-apache-spark-workloads-into-ai-ready-data-products
 language: en
-summary: Migrate a PySpark notebook pipeline to Snowpark Connect with the Cortex Code spark-migration skill, then run it as a Code Bundle in a task graph built with Pipeline Builder and driven by an orchestrator notebook.
+summary: Migrate a PySpark pipeline to Snowflake with the Cortex Code spark-migration skill, run it as a Code Bundle orchestrated with Pipeline Builder, and turn its output into governed, AI-ready data products with a semantic view, Cortex Analyst, and Cortex AI Functions.
 categories: snowflake-site:taxonomy/solution-center/certification/quickstart, snowflake-site:taxonomy/product/data-engineering, snowflake-site:taxonomy/snowflake-feature/migrations, snowflake-site:taxonomy/snowflake-feature/snowpark, snowflake-site:taxonomy/industry/financial-services
 environments: web
 status: Published
@@ -12,9 +12,13 @@ fork repo link: https://github.com/Snowflake-Labs/sfquickstarts/tree/master/site
 <!-- ------------------------ -->
 ## Overview
 
-Your Spark code works, but it runs on a cluster you provision, tune, and pay for whether or not a job is running, and moving it to Snowflake looks like a rewrite. It does not have to be. [Snowpark Connect for Apache Spark™](https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-overview) runs your existing PySpark DataFrame code on the Snowflake engine. The `spark-migration` skill in [Cortex Code](https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code) does the conversion work: it scans your code, produces a readiness report, rewrites what needs to change, and flags what only you can decide.
+Your Spark code works, but it runs on a cluster you provision, tune, and pay for whether or not a job is running. Its output lands in files and print statements that analysts and AI tools can't use without another pipeline. Moving it to Snowflake looks like a rewrite. It does not have to be.
 
-In this quickstart you will migrate a PySpark analytics pipeline for a fictional wealth management firm, Tasty Bytes Consulting. It is an orchestrator notebook and three Python jobs: `ingest` (schema enforcement, casting, and reject rows), `transform` (slowly changing dimensions and a functional pipeline), and `analyze` (aggregations, window functions, and date and SQL interoperability). The notebook runs the jobs in order. You will assess and migrate the pipeline, then deploy each layer to the Snowflake feature built for it: the three jobs run from one Code Bundle in a task graph, and the orchestrator becomes a Snowflake Notebook that starts the graph and reports on it.
+In this quickstart you take a PySpark analytics pipeline for a fictional wealth management firm, Tasty Bytes Consulting, from a laptop to AI-ready data products on Snowflake. The pipeline is an orchestrator notebook and three Python jobs: `ingest` (schema enforcement, casting, and reject rows), `transform` (slowly changing dimensions and a functional pipeline), and `analyze` (aggregations, window functions, and date and SQL interoperability). You work through it in three stages:
+
+1. **Migrate with Cortex Code.** The `spark-migration` skill in [Cortex Code](https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code) assesses the workload and produces a readiness report. It then rewrites the code for [Snowpark Connect for Apache Spark™](https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-overview), which runs your existing PySpark DataFrame code on the Snowflake engine, and optionally validates the result. You make the one decision it leaves to you: where the data lives.
+2. **Run it as a pipeline.** The skill deploys the three jobs as a [Code Bundle](https://docs.snowflake.com/en/developer-guide/code-bundles/code-bundles) on a warehouse. You chain them into a task graph on the [Pipeline Builder](https://docs.snowflake.com/en/user-guide/pipeline-builder/pipeline-builder-overview) canvas, and the orchestrator becomes a Snowflake Notebook that starts the graph and reports every stage from its run history. The result has no cluster, and it retries from the failed stage and can run on a schedule.
+3. **Make the data AI-ready.** You publish the cleaned data as Snowflake tables, protect them with masking and row access policies, and describe them in a semantic view. Then you ask questions in plain language with Cortex Analyst, and classify and summarize transactions with Cortex AI Functions in SQL. The same policies apply to every query.
 
 ```console
   Migrated code                          Snowflake
@@ -31,7 +35,7 @@ In this quickstart you will migrate a PySpark analytics pipeline for a fictional
                                   governed tables ──► Cortex Analyst, AI Functions
 ```
 
-The skill assesses the workload, migrates it to Snowpark Connect, and optionally validates the result. You point the reads at a stage, deploy the jobs as a Code Bundle with the skill, chain them in a task graph on the Pipeline Builder canvas, and deploy the orchestrator to run it. Then you publish, govern, and query the results.
+By the end, the same PySpark logic that ran on a laptop feeds governed tables that SQL users, analysts, and AI tools can use directly, with no change to the code.
 
 > NOTE:
 > This guide uses the default **Snowpark Connect** path of the skill, which keeps the PySpark API (`withColumn`, `groupBy`, `spark.sql`). The skill also has an opt-in Snowpark API path that rewrites code to `snowflake.snowpark` snake_case calls. That path is not covered here. The prompts, issue codes, and output in this guide come from a run of the skill in November 2026 and may differ slightly in newer versions.
