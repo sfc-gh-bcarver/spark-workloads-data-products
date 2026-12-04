@@ -1,0 +1,12 @@
+# DCM project manifest for the quickstart's Pipeline Builder project.
+# Pipeline Builder writes this file when you create the pipeline in Workspaces. This copy is for
+# reference: replace the two placeholders if you deploy it from the Snowflake CLI instead.
+manifest_version: 2
+type: DCM_PROJECT
+default_target: "DEV"
+
+targets:
+  DEV:
+    account_identifier: <your_account_identifier>
+    project_name: "DEMO_DB.FINANCE.FINANCE_PIPELINE_PROJECT"
+    project_owner: <your_role>
