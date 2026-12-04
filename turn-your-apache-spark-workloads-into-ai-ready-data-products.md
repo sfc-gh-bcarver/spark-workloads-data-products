@@ -2,7 +2,7 @@ author: Brandon Carver
 id: turn-your-apache-spark-workloads-into-ai-ready-data-products
 language: en
 summary: Migrate a PySpark pipeline to Snowflake with the Cortex Code spark-migration skill, run it as a Code Bundle orchestrated with Pipeline Builder, and turn its output into governed, AI-ready data products with a semantic view, Cortex Analyst, and Cortex AI Functions.
-categories: snowflake-site:taxonomy/solution-center/certification/quickstart, snowflake-site:taxonomy/product/data-engineering, snowflake-site:taxonomy/snowflake-feature/migrations, snowflake-site:taxonomy/snowflake-feature/snowpark, snowflake-site:taxonomy/industry/financial-services
+categories: snowflake-site:taxonomy/solution-center/certification/quickstart, snowflake-site:taxonomy/product/data-engineering, snowflake-site:taxonomy/product/ai, snowflake-site:taxonomy/snowflake-feature/migrations, snowflake-site:taxonomy/snowflake-feature/snowpark, snowflake-site:taxonomy/industry/financial-services
 environments: web
 status: Published
 feedback link: https://github.com/Snowflake-Labs/sfguides/issues
@@ -385,6 +385,15 @@ The skill pauses before each change:
      properties:
        requirements_file: requirements-bundle.txt
    ```
+
+   Before you approve the upload, open `Output/requirements-bundle.txt` and add a line that pins PySpark, so the file reads:
+
+   ```text
+   snowpark-connect
+   pyspark==3.5.4
+   ```
+
+   When this guide was tested, the jobs failed in the bundle without this pin. The copy in `lab-files/migrated_code/` already has it.
 
 5. **Upload.** Approve creating `@DEMO_DB.FINANCE.CODE_STAGE` and uploading the project, including `code_bundle.yml`. The orchestrator notebook is uploaded too, but the bundle only runs the entrypoint you name.
 6. **Create.** Approve `CREATE CODE BUNDLE`. The skill confirms the object with `DESCRIBE CODE BUNDLE`.
