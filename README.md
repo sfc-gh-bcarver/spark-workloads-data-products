@@ -18,10 +18,10 @@ This repository holds the **Turn your Apache Spark Workloads into AI-Ready Data 
 | `lab-files/setup.sql` | Creates the warehouse, database, schema, and stage |
 | `lab-files/data/` | 50 synthetic accounts and 300 synthetic transactions |
 | `lab-files/source_code/` | The PySpark workload to migrate: an orchestrator notebook and three jobs (`ingest`, `transform`, `analyze`) |
-| `lab-files/migrated_code/` | The migrated code, with the `code_bundle.yml` and `requirements-bundle.txt` the Cortex Code `spark-migration` skill generates for it |
+| `lab-files/migrated_code/` | The migrated code, with the `code_bundle.yml` and `requirements-bundle.txt` the Snowflake CoCo `spark-migration` skill generates for it |
 | `lab-files/pipeline/` | The Pipeline Builder project (a DCM project folder: `manifest.yml` and `sources/definitions/pipeline.yml`) that orchestrates the three jobs as a task graph |
 | `lab-files/00_orchestrator_snowflake.ipynb` | The Snowflake version of the orchestrator |
-| `lab-files/turn-your-apache-spark-workloads-into-ai-ready-data-products.ipynb` | One notebook that runs every Snowflake step of the guide, without Cortex Code |
+| `lab-files/turn-your-apache-spark-workloads-into-ai-ready-data-products.ipynb` | One notebook that runs every Snowflake step of the guide, without Snowflake CoCo |
 
 ## Get started
 
