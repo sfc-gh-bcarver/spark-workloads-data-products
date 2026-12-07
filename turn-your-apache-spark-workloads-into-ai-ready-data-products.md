@@ -575,7 +575,7 @@ The migrated `00_orchestrator.ipynb` still launches each job as a local Python p
 | Pre-flight checks for local CSV files and job scripts | Checks the stage data, the Code Bundle, the task graph, and its three tasks |
 | Execution engine: `subprocess` runs each job | `EXECUTE TASK GRAPH`, then polls the graph's task history until every stage finishes or one fails |
 | Execution summary from process return codes | The same Spark summary table, built from task history and appended to `PIPELINE_RUNS`, plus the bundle's run history |
-| Data asset overview and cross-stage queries | Unchanged migrated code, reading from the stage |
+| Output checks and data-product queries | Unchanged migrated code, reading the tables the jobs wrote |
 
 ### Deploy with the Skill
 
@@ -605,7 +605,7 @@ The notebook works through the same sections as the original:
 1. **Pre-flight checks** print `[OK]` for both CSV files, the bundle, the task graph, and each task. If anything shows `MISSING`, deploy the pipeline from Pipeline Builder and rerun the cell.
 2. **Run the pipeline** starts `T_INGEST_GRAPH` and prints progress every 20 seconds, then one line per stage with its state.
 3. **Execution summary** shows the stage, task, job, status, and elapsed time for each stage, appends them to `PIPELINE_RUNS`, and then shows the bundle's recent runs.
-4. **Data asset overview** and the **cross-stage query** run the migrated Spark code against the stage: 50 accounts, 300 transactions, the top 10 spenders, and the monthly trend.
+4. **Pipeline outputs** reads every table the jobs wrote, plus the rejects CSV on the stage, and prints its row count, then the clean accounts, the rejected row, and the account dimension. **Query the data products** queries `FACT_TRANSACTIONS` directly for a sample ledger and the top 10 spenders, then shows the top rows of `MONTHLY_SPEND_GROWTH`.
 
 If a stage fails, the graph stops there, the same as the original orchestrator. Fix the job, redeploy the bundle, then rerun from the failed stage without repeating the ones that passed. A retry works only while the graph itself is unchanged since that run:
 
