@@ -17,8 +17,9 @@ import os
 
 from pyspark.sql import SparkSession
 
-# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: reads now point at the Snowflake stage
+# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: files now read from and write to the Snowflake stage; the data products are Snowflake tables
 DATA_DIR = "@DEMO_DB.FINANCE.LAB_STAGE"
+OUTPUT_DIR = "@DEMO_DB.FINANCE.LAB_STAGE/output"
 
 
 def run_scd_patterns():
@@ -139,10 +140,9 @@ def run_scd_patterns():
     # | ACC009 | Type II | customer_name updated |
     # | ACC051 | new | Brand-new account |
 
-    # Load canonical accounts from CSV
-    # Point Reads at the Stage: the local data folder is replaced by the stage.
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
+    # Load the clean accounts the ingest job wrote
+    # Point Reads and Writes at Snowflake: read the table the ingest job wrote.
+    accounts_df = spark.read.table("DEMO_DB.FINANCE.ACCOUNTS")
 
     # Source batch - 6 accounts from the latest extract
     src_cols = ['account_id', 'customer_name', 'account_type', 'opened_date', 'status', 'credit_limit']
@@ -320,6 +320,11 @@ def run_scd_patterns():
     fact_enriched.show(truncate=False)
     fact_enriched.printSchema()
 
+    # ## 7. Write the dimension
+
+    merged_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.DIM_ACCOUNTS")
+    print("Wrote dim_accounts to table DIM_ACCOUNTS")
+
 
 def run_functional_pipeline():
     # # 04 — Functional Transformation Pipeline
@@ -340,11 +345,9 @@ def run_functional_pipeline():
     from pyspark.sql import functions as F
     from pyspark.sql.types import StringType
 
-    # Point Reads at the Stage: the local data folder is replaced by the stage.
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    transactions_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "transactions.csv"))
+    # Point Reads and Writes at Snowflake: read the table the ingest job wrote.
+    accounts_df = spark.read.table("DEMO_DB.FINANCE.ACCOUNTS")
+    transactions_df = spark.read.table("DEMO_DB.FINANCE.TRANSACTIONS")
 
     print(f"Company : Tasty Bytes Consulting")
     print(f"Spark   : {spark.version}")
@@ -560,6 +563,11 @@ def run_functional_pipeline():
         'transaction_id', 'account_id', 'customer_name', 'txn_type_label',
         'amount', 'amount_category', 'category_label', 'account_type',
     ).show(10, truncate=False)
+
+    # ## 7. Write the fact table
+
+    validated_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.FACT_TRANSACTIONS")
+    print("Wrote fact_transactions to table FACT_TRANSACTIONS")
 
 
 if __name__ == "__main__":

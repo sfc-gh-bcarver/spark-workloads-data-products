@@ -19,8 +19,9 @@ import os
 
 from pyspark.sql import SparkSession
 
-# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: reads now point at the Snowflake stage
+# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: files now read from and write to the Snowflake stage; the data products are Snowflake tables
 DATA_DIR = "@DEMO_DB.FINANCE.LAB_STAGE"
+OUTPUT_DIR = "@DEMO_DB.FINANCE.LAB_STAGE/output"
 
 
 def run_data_ingestion():
@@ -53,7 +54,7 @@ def run_data_ingestion():
         DecimalType, DateType, TimestampType, BooleanType,
     )
 
-    # Point Reads at the Stage: the local data folder is replaced by the stage.
+    # Point Reads and Writes at Snowflake: the local data folder is replaced by the stage.
 
     print(f"Pipeline: Tasty Bytes Consulting")
     print(f"Spark version: {spark.version}")
@@ -218,6 +219,16 @@ def run_data_ingestion():
     WHERE  a.account_id IS NULL
 """)
     print(f"\nOrphaned transactions (no matching account): {orphaned.count()}")
+
+    # ## 7. Write the stage outputs
+    #
+    # Clean accounts and transactions are the input to the downstream jobs.
+    # Rejected rows go to CSV so they can be reviewed and fixed at the source.
+
+    accounts_enriched.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.ACCOUNTS")
+    transactions_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.TRANSACTIONS")
+    reject_df.write.mode("overwrite").option("header", "true").csv(os.path.join(OUTPUT_DIR, "rejects"))
+    print(f"Wrote clean accounts and transactions to tables ACCOUNTS and TRANSACTIONS and rejected rows to {OUTPUT_DIR}/rejects (CSV)")
 
 
 if __name__ == "__main__":

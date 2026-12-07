@@ -5,6 +5,7 @@ import os
 from pyspark.sql import SparkSession
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")
+OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "output")
 
 
 def run_data_ingestion():
@@ -193,6 +194,16 @@ def run_data_ingestion():
     WHERE  a.account_id IS NULL
 """)
     print(f"\nOrphaned transactions (no matching account): {orphaned.count()}")
+
+    # ## 7. Write the stage outputs
+    #
+    # Clean accounts and transactions are the input to the downstream jobs.
+    # Rejected rows go to CSV so they can be reviewed and fixed at the source.
+
+    accounts_enriched.write.mode("overwrite").parquet(os.path.join(OUTPUT_DIR, "clean", "accounts"))
+    transactions_df.write.mode("overwrite").parquet(os.path.join(OUTPUT_DIR, "clean", "transactions"))
+    reject_df.write.mode("overwrite").option("header", "true").csv(os.path.join(OUTPUT_DIR, "rejects"))
+    print(f"Wrote clean accounts and transactions to output/clean/ (Parquet) and rejected rows to output/rejects/ (CSV)")
 
 
 if __name__ == "__main__":

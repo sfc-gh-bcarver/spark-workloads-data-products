@@ -78,6 +78,7 @@ By the end, the same PySpark logic that ran on a Spark cluster feeds governed ta
 - A migrated copy of the workload that runs on Snowpark Connect
 - A Code Bundle, deployed by the skill, that holds the three migrated jobs, and a Pipeline Builder task graph that runs them in order
 - An orchestrator notebook that starts the pipeline and reports each stage's status and timing
+- Data products the pipeline writes as Snowflake tables, from clean accounts and transactions to a monthly spend-growth report and a run log
 - Governed `ACCOUNTS` and `TRANSACTIONS` tables and a semantic view you can query in plain language
 - AI-generated budget categories and spending summaries built with Cortex AI Functions
 
@@ -103,7 +104,7 @@ The folder contains everything the lab needs:
 | `data/transactions.csv` | 300 synthetic transactions from January 2023 to June 2024 |
 | `setup.sql` | Creates the warehouse, database, schema, and stage |
 | `source_code/` | The PySpark workload you will migrate: `notebooks/00_orchestrator.ipynb` and `jobs/ingest.py`, `jobs/transform.py`, and `jobs/analyze.py` |
-| `migrated_code/` | Migrated code to compare with your own run or to skip ahead, with `DATA_DIR` on the stage, plus the `code_bundle.yml` and `requirements-bundle.txt` the skill generates for it |
+| `migrated_code/` | Migrated code to compare with your own run or to skip ahead, with reads and writes pointed at Snowflake, plus the `code_bundle.yml` and `requirements-bundle.txt` the skill generates for it |
 | `pipeline/` | The Pipeline Builder project you build in this guide, as a DCM project folder: `manifest.yml` and `sources/definitions/pipeline.yml` |
 | `00_orchestrator_snowflake.ipynb` | The Snowflake version of the orchestrator |
 | `turn-your-apache-spark-workloads-into-ai-ready-data-products.ipynb` | One notebook that runs every Snowflake step of this guide, including the bundle deploy and the Pipeline Builder project (deployed with SQL), without Snowflake CoCo or the canvas |
@@ -158,7 +159,7 @@ You should see `accounts.csv` and `transactions.csv`.
 <!-- ------------------------ -->
 ## Review the Source Code
 
-The original code stands in for a workload on a cloud Spark service. To simulate that environment, each job builds a local session with `SparkSession.builder...master("local[*]")` in its `__main__` block and reads CSV files from the local `data` folder in place of cloud storage. Both need to change for Snowflake, and you will see exactly how in the migration step. Each job runs one or two demonstrations, one function each:
+The original code stands in for a workload on a cloud Spark service. To simulate that environment, each job builds a local session with `SparkSession.builder...master("local[*]")` in its `__main__` block, reads CSV files from the local `data` folder, and writes its results to a local `output` folder, both in place of cloud storage. All three need to change for Snowflake, and you will see exactly how in the migration step. Each job runs one or two demonstrations, one function each:
 
 | File | Functions | Patterns |
 |------|-----------|----------|
@@ -167,7 +168,18 @@ The original code stands in for a workload on a cloud Spark service. To simulate
 | `jobs/transform.py` | `run_scd_patterns`, `run_functional_pipeline` | SHA-256 change detection, Type I and Type II updates, `cache()`, `DataFrame.transform`, closures, dynamic `when` chains |
 | `jobs/analyze.py` | `run_aggregations`, `run_date_utilities_sql` | `groupBy`, `pivot`, `rollup`, window functions, `lag` and `lead`, date functions, a Python UDF, `createOrReplaceTempView`, `spark.sql`, `SHOW VIEWS` |
 
-To see the original output, run the orchestrator locally, or any job on its own with `python jobs/ingest.py`. It needs PySpark and Java.
+Like a production pipeline, each stage writes its results and the next stage reads them, so the jobs run in order. The files land in `lab-files/output/`, a Parquet and CSV file layout like a data lake:
+
+| Path | Written by | Format | Contents |
+|------|------------|--------|----------|
+| `clean/accounts/`, `clean/transactions/` | `ingest` | Parquet | Typed, cleaned accounts with a credit tier, and the transactions. `transform` and `analyze` read these instead of the raw CSV files |
+| `rejects/` | `ingest` | CSV | Rows that failed schema enforcement, for review |
+| `dim_accounts/` | `transform` | Parquet | The account dimension after the SCD merge, with hash and audit columns |
+| `fact_transactions/` | `transform` | Parquet, partitioned by `year_month` | Transactions enriched with amount bands, labels, categories, and account details |
+| `reports/monthly_spend_growth/` | `analyze` | CSV | Monthly top spend-growth accounts |
+| `run_log/pipeline_runs/` | `00_orchestrator.ipynb` | CSV, appended | One row per stage per run: status, elapsed time, and run time |
+
+To see the original output, run the orchestrator locally, or the jobs on their own in order with `python jobs/ingest.py`. It needs PySpark and Java.
 
 <!-- ------------------------ -->
 ## Assess the Workload
@@ -220,7 +232,7 @@ For this workload, expect most files to be **Ready**. When the same code was ass
 
 | EWI code | What it flags |
 |----------|---------------|
-| `SPRKCNTPY3200` | File reads from a path variable must go through a stage or table |
+| `SPRKCNTPY3200` | File reads and writes through a path variable must go through a stage or table |
 | `SPRKCNTPY4002` | `sparkContext.setLogLevel()` has no Snowpark Connect equivalent |
 | `SPRKCNTPY6500` | Temp views are lazy, so a DataFrame queried more than once should be cached |
 | `SPRKCNTPY5400` | Behavior differences, such as `describe()` statistics and `CONCAT` on a rounded double dropping a trailing `.0` |
@@ -329,32 +341,56 @@ When you start it this way, point the original source at the folder whose layout
 
 The skill groups the files into batches, validates each batch in its own git worktree, and merges the results into one validation report. For each entrypoint it reports whether the migrated output matched the original, and it lists any divergences or cases that need manual review.
 
-Fixes to migrated code are committed to the migration's deliverable branch, separately from test-only plumbing, so `Output/` stays the code you deploy. A summary is written to `Feedback/validate_feedback.md`. When validation finishes, continue with the stage-path change below.
+Fixes to migrated code are committed to the migration's deliverable branch, separately from test-only plumbing, so `Output/` stays the code you deploy. A summary is written to `Feedback/validate_feedback.md`. When validation finishes, continue with the read and write changes below.
 
 <!-- ------------------------ -->
-## Point Reads at the Stage
+## Point Reads and Writes at Snowflake
 
-The skill marks every `spark.read...csv(...)` call with `SPRKCNTPY3200-IO` but leaves the path alone. Only you know where the data should live, and here it is the stage you created.
+The skill marks file reads and writes through a path variable with `SPRKCNTPY3200-IO` but leaves the paths alone. Only you know where the data should live. This is also where the workload becomes a set of data products: instead of files that someone has to find and load, its results become governed Snowflake tables.
 
-### Update the Data Path
+### Update the Data Paths
 
-Near the top of each job in `jobs/`, find the `DATA_DIR` line and replace it with the stage location:
+Near the top of each job in `jobs/`, point the two folder variables at the stage you created:
 
 ```python
 DATA_DIR = "@DEMO_DB.FINANCE.LAB_STAGE"
+OUTPUT_DIR = "@DEMO_DB.FINANCE.LAB_STAGE/output"
 ```
 
-The reads can stay as they are. `os.path.join(DATA_DIR, "accounts.csv")` produces `@DEMO_DB.FINANCE.LAB_STAGE/accounts.csv`, and the Spark reader accepts stage paths. The `header` and `inferSchema` options keep working.
+The raw CSV reads in `ingest` can stay as they are. `os.path.join(DATA_DIR, "accounts.csv")` produces `@DEMO_DB.FINANCE.LAB_STAGE/accounts.csv`, and the Spark reader accepts stage paths. The `header` and `inferSchema` options keep working. The rejected rows stay a CSV file, written to the stage under `output/rejects/`.
 
-You can ask Snowflake CoCo to do this for you:
+### Write Tables Instead of Files
+
+The other outputs are the pipeline's data products, so they become tables. The Spark writer API works on Snowpark Connect, and `saveAsTable` creates a Snowflake table. The downstream reads change to match, with `spark.read.table`:
+
+| Source output | Snowflake table | Read by |
+|---------------|-----------------|---------|
+| `clean/accounts/` | `DEMO_DB.FINANCE.ACCOUNTS` | `transform`, `analyze` |
+| `clean/transactions/` | `DEMO_DB.FINANCE.TRANSACTIONS` | `transform`, `analyze` |
+| `dim_accounts/` | `DEMO_DB.FINANCE.DIM_ACCOUNTS` | |
+| `fact_transactions/` | `DEMO_DB.FINANCE.FACT_TRANSACTIONS` | |
+| `reports/monthly_spend_growth/` | `DEMO_DB.FINANCE.MONTHLY_SPEND_GROWTH` | |
+| `run_log/pipeline_runs/` | `DEMO_DB.FINANCE.PIPELINE_RUNS` | |
+
+A table needs no partitioning, so the `partitionBy("year_month")` on the fact table goes away. Snowflake prunes on the table's own metadata.
+
+You can ask Snowflake CoCo to make both changes for you:
 
 ```
-In the migrated jobs ingest.py, transform.py, and analyze.py and in notebooks/00_orchestrator.ipynb, change DATA_DIR to "@DEMO_DB.FINANCE.LAB_STAGE" and remove the SPRKCNTPY3200-IO comments above the CSV reads.
+In the migrated jobs ingest.py, transform.py, and analyze.py and in notebooks/00_orchestrator.ipynb, change DATA_DIR to "@DEMO_DB.FINANCE.LAB_STAGE" and OUTPUT_DIR to "@DEMO_DB.FINANCE.LAB_STAGE/output". Keep the rejects CSV write. Replace the other Parquet and CSV writes with saveAsTable in DEMO_DB.FINANCE using the names ACCOUNTS, TRANSACTIONS, DIM_ACCOUNTS, FACT_TRANSACTIONS, MONTHLY_SPEND_GROWTH, and PIPELINE_RUNS, keeping each write's mode, and drop the partitionBy. Change the Parquet reads of the clean accounts and transactions to spark.read.table on ACCOUNTS and TRANSACTIONS. Remove the SPRKCNTPY3200-IO comments you resolved.
+```
+
+Compare the result with `lab-files/migrated_code/jobs/`. For example, the end of `run_data_ingestion` becomes:
+
+```python
+    accounts_enriched.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.ACCOUNTS")
+    transactions_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.TRANSACTIONS")
+    reject_df.write.mode("overwrite").option("header", "true").csv(os.path.join(OUTPUT_DIR, "rejects"))
 ```
 
 ### Plan the Orchestration
 
-`00_orchestrator.ipynb` launches the three jobs as local Python processes with `subprocess`. The skill migrates its Spark session like the jobs, but launching local processes does not apply inside Snowflake. In the next sections you deploy the jobs as a Code Bundle, replace that mechanism with a task graph built in Pipeline Builder, and deploy a Snowflake version of the orchestrator that drives it. Make the `DATA_DIR` change in `00_orchestrator.ipynb` too, so its data overview reads from the stage.
+`00_orchestrator.ipynb` launches the three jobs as local Python processes with `subprocess`. The skill migrates its Spark session like the jobs, but launching local processes does not apply inside Snowflake. In the next sections you deploy the jobs as a Code Bundle, replace that mechanism with a task graph built in Pipeline Builder, and deploy a Snowflake version of the orchestrator that drives it. Make the `DATA_DIR` change in `00_orchestrator.ipynb` too, so its data overview reads from the stage, and the `PIPELINE_RUNS` change, so its run log is a table.
 
 <!-- ------------------------ -->
 ## Deploy the Pipeline Bundle
@@ -387,7 +423,7 @@ The skill detects that `Output/` is a migrated Snowpark Connect project and take
 
 The skill pauses before each change:
 
-1. **Fix-before-deploy checklist.** It lists the migration markers that remain. You resolved the `SPRKCNTPY3200-IO` items when you pointed `DATA_DIR` at the stage, so choose **Deploy**.
+1. **Fix-before-deploy checklist.** It lists the migration markers that remain. You resolved the `SPRKCNTPY3200-IO` items when you pointed the reads and writes at Snowflake, so choose **Deploy**.
 2. **Namespace check.** `DEMO_DB.FINANCE` already exists from `setup.sql`.
 3. **Entrypoint.** The skill finds three job entrypoints, each with its own `__main__` block and no command-line arguments, so no launcher is needed. When it asks which file to use, choose `jobs/ingest.py` for its validation run. The entrypoint is not fixed in the bundle; each task names its own.
 4. **Spec.** It writes `code_bundle.yml` for warehouse compute and a curated `requirements-bundle.txt` that adds `snowpark-connect`, which the bundle runtime does not provide on its own:
@@ -538,7 +574,7 @@ The migrated `00_orchestrator.ipynb` still launches each job as a local Python p
 |------------------|-------------------|
 | Pre-flight checks for local CSV files and job scripts | Checks the stage data, the Code Bundle, the task graph, and its three tasks |
 | Execution engine: `subprocess` runs each job | `EXECUTE TASK GRAPH`, then polls the graph's task history until every stage finishes or one fails |
-| Execution summary from process return codes | The same Spark summary table, built from task history, plus the bundle's run history |
+| Execution summary from process return codes | The same Spark summary table, built from task history and appended to `PIPELINE_RUNS`, plus the bundle's run history |
 | Data asset overview and cross-stage queries | Unchanged migrated code, reading from the stage |
 
 ### Deploy with the Skill
@@ -568,7 +604,7 @@ The notebook works through the same sections as the original:
 
 1. **Pre-flight checks** print `[OK]` for both CSV files, the bundle, the task graph, and each task. If anything shows `MISSING`, deploy the pipeline from Pipeline Builder and rerun the cell.
 2. **Run the pipeline** starts `T_INGEST_GRAPH` and prints progress every 20 seconds, then one line per stage with its state.
-3. **Execution summary** shows the stage, task, job, status, and elapsed time for each stage, followed by the bundle's recent runs.
+3. **Execution summary** shows the stage, task, job, status, and elapsed time for each stage, appends them to `PIPELINE_RUNS`, and then shows the bundle's recent runs.
 4. **Data asset overview** and the **cross-stage query** run the migrated Spark code against the stage: 50 accounts, 300 transactions, the top 10 spenders, and the monthly trend.
 
 If a stage fails, the graph stops there, the same as the original orchestrator. Fix the job, redeploy the bundle, then rerun from the failed stage without repeating the ones that passed. A retry works only while the graph itself is unchanged since that run:
@@ -579,13 +615,13 @@ EXECUTE TASK GRAPH DEMO_DB.FINANCE.T_INGEST_GRAPH RETRY LAST;
 
 ### Check the Results
 
-Every bundle run is recorded. In Snowsight, go to **Transformation** > **Code Bundles** > `FINANCE_PIPELINE` > **Run history**, and open a run to see what the job printed. You can also ask the skill to show the bundle's run history, or open the graph from **Deployed Project** in Pipeline Builder and select its **Overview** tab for the graph's runs. To get the original output to compare with, run the PySpark source jobs locally (`python jobs/ingest.py` from `source_code/`). Check these in particular:
+Every bundle run is recorded. In Snowsight, go to **Transformation** > **Code Bundles** > `FINANCE_PIPELINE` > **Run history**, and open a run to see what the job printed. You can also ask the skill to show the bundle's run history, or open the graph from **Deployed Project** in Pipeline Builder and select its **Overview** tab for the graph's runs. To get the original output to compare with, run the PySpark source pipeline locally (the source orchestrator, or `python jobs/ingest.py` and then the other jobs from `source_code/`), and compare its `output/` files with the tables. Check these in particular:
 
 | Job | What to compare |
 |-----|-----------------|
-| `ingest` | Row counts after schema enforcement, the reject-row count, and the null profile |
-| `transform` | Counts of new, changed, and unchanged records from the SHA-256 comparison |
-| `analyze` | The `groupBy` totals, pivot table, running totals, `rank` and `lag` columns, and the `monthly_growth` formatting |
+| `ingest` | Row counts after schema enforcement, the reject-row count, and the null profile; `ACCOUNTS` has 50 rows and `TRANSACTIONS` 300, and `output/rejects/` holds 1 row |
+| `transform` | Counts of new, changed, and unchanged records from the SHA-256 comparison; `DIM_ACCOUNTS` has 6 rows and `FACT_TRANSACTIONS` 300 |
+| `analyze` | The `groupBy` totals, pivot table, running totals, `rank` and `lag` columns, and the `monthly_growth` formatting; `MONTHLY_SPEND_GROWTH` has 42 rows |
 
 A few behaviors can legitimately differ from open source Spark: `spark.sql.shuffle.partitions` has no effect, so output that depended on partition count or row order without an `orderBy` can differ, `SHOW VIEWS` returns Snowflake column names, and `current_timestamp()` returns a `TIMESTAMP_LTZ` value. The `days_since_txn` columns count from today, so they grow every day you run.
 
@@ -596,46 +632,28 @@ To run the pipeline every night instead of on demand, open the graph's settings 
 Set **Desired state** back to **Suspended** and deploy when you finish testing, because a resumed graph runs on its schedule and uses credits.
 
 <!-- ------------------------ -->
-## Publish Curated Tables
+## Check the Data Products
 
-The jobs print their results, which is how they behaved in the source environment. On Snowflake, writing the cleaned data to tables makes it available to SQL users, governance policies, and AI tools without anyone rerunning the jobs.
+In the source environment the pipeline wrote Parquet and CSV files that someone had to find, load, and secure before anyone else could use them. On Snowflake the same run wrote tables, so its results are available to SQL users, governance policies, and AI tools without anyone rerunning the pipeline or copying files.
 
-### Add a Write Step
+### Confirm the Tables
 
-The Spark writer API works on Snowpark Connect, and `saveAsTable` creates a Snowflake table. Ask Snowflake CoCo to add a final step to the `run_data_ingestion` function in the migrated `jobs/ingest.py`:
-
-```
-Add a final step to run_data_ingestion in the migrated jobs/ingest.py that writes accounts_df and transactions_df to DEMO_DB.FINANCE.ACCOUNTS and DEMO_DB.FINANCE.TRANSACTIONS with saveAsTable in overwrite mode
-```
-
-The step looks like this:
-
-```python
-    accounts_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.ACCOUNTS")
-    transactions_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.TRANSACTIONS")
-```
-
-### Redeploy and Run
-
-The bundle holds a copy of the project, so ask Snowflake CoCo to redeploy it. Tasks reference the bundle by name, so the graph picks up the new version on its next run:
-
-```
-Redeploy the migrated project to the FINANCE_PIPELINE code bundle
-```
-
-Then rerun the pipeline from `NB_00_ORCHESTRATOR`, or run just the ingest job:
+Run this in your SQL file:
 
 ```sql
-EXECUTE CODE BUNDLE DEMO_DB.FINANCE.FINANCE_PIPELINE
-    ENTRYPOINT = 'jobs/ingest.py';
+SELECT 'ACCOUNTS' AS table_name, COUNT(*) AS row_count FROM DEMO_DB.FINANCE.ACCOUNTS               -- 50
+UNION ALL SELECT 'TRANSACTIONS', COUNT(*) FROM DEMO_DB.FINANCE.TRANSACTIONS                         -- 300
+UNION ALL SELECT 'DIM_ACCOUNTS', COUNT(*) FROM DEMO_DB.FINANCE.DIM_ACCOUNTS                         -- 6
+UNION ALL SELECT 'FACT_TRANSACTIONS', COUNT(*) FROM DEMO_DB.FINANCE.FACT_TRANSACTIONS               -- 300
+UNION ALL SELECT 'MONTHLY_SPEND_GROWTH', COUNT(*) FROM DEMO_DB.FINANCE.MONTHLY_SPEND_GROWTH         -- 42
+UNION ALL SELECT 'PIPELINE_RUNS', COUNT(*) FROM DEMO_DB.FINANCE.PIPELINE_RUNS;                      -- 3 per run
+
+LIST @DEMO_DB.FINANCE.LAB_STAGE/output/rejects/;
 ```
 
-Then confirm the tables:
+The rejected rows are a CSV file on the stage, where a data steward can review them without access to the tables.
 
-```sql
-SELECT COUNT(*) FROM DEMO_DB.FINANCE.ACCOUNTS;      -- 50
-SELECT COUNT(*) FROM DEMO_DB.FINANCE.TRANSACTIONS;  -- 300
-```
+`ACCOUNTS` holds the cleaned accounts, not the raw file: ingestion lowercases `account_type` and `status` and adds `credit_tier`. The next sections govern `ACCOUNTS` and `TRANSACTIONS` and build a semantic view and AI queries on them. The other tables are ready for the same treatment.
 
 <!-- ------------------------ -->
 ## Govern the Data
@@ -674,7 +692,7 @@ ALTER TABLE ACCOUNTS MODIFY COLUMN customer_name
 
 CREATE OR REPLACE ROW ACCESS POLICY ACTIVE_ACCOUNTS_ONLY
     AS (status STRING) RETURNS BOOLEAN ->
-    CURRENT_ROLE() <> 'LAB_ANALYST' OR status = 'ACTIVE';
+    CURRENT_ROLE() <> 'LAB_ANALYST' OR UPPER(status) = 'ACTIVE';
 
 ALTER TABLE ACCOUNTS ADD ROW ACCESS POLICY ACTIVE_ACCOUNTS_ONLY ON (status);
 ```

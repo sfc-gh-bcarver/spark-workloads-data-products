@@ -19,8 +19,9 @@ import os
 
 from pyspark.sql import SparkSession
 
-# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: reads now point at the Snowflake stage
+# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: files now read from and write to the Snowflake stage; the data products are Snowflake tables
 DATA_DIR = "@DEMO_DB.FINANCE.LAB_STAGE"
+OUTPUT_DIR = "@DEMO_DB.FINANCE.LAB_STAGE/output"
 
 
 def run_aggregations():
@@ -44,11 +45,9 @@ def run_aggregations():
     from pyspark.sql import functions as F
     from pyspark.sql.window import Window
 
-    # Point Reads at the Stage: the local data folder is replaced by the stage.
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    transactions_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "transactions.csv"))
+    # Point Reads and Writes at Snowflake: read the table the ingest job wrote.
+    accounts_df = spark.read.table("DEMO_DB.FINANCE.ACCOUNTS")
+    transactions_df = spark.read.table("DEMO_DB.FINANCE.TRANSACTIONS")
 
     print(f"Spark version: {spark.version}")
     print(f"Accounts: {accounts_df.count()} rows")
@@ -280,11 +279,9 @@ def run_date_utilities_sql():
     from pyspark.sql.window import Window
     from pyspark.sql.types import IntegerType, StringType
 
-    # Point Reads at the Stage: the local data folder is replaced by the stage.
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    transactions_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "transactions.csv"))
+    # Point Reads and Writes at Snowflake: read the table the ingest job wrote.
+    accounts_df = spark.read.table("DEMO_DB.FINANCE.ACCOUNTS")
+    transactions_df = spark.read.table("DEMO_DB.FINANCE.TRANSACTIONS")
 
     print(f"Company      : Tasty Bytes Consulting")
     print(f"Spark        : {spark.version}")
@@ -573,6 +570,10 @@ def run_date_utilities_sql():
 
     print("=== Monthly top growth accounts — Tasty Bytes Consulting ===")
     final_report.show(20, truncate=False)
+
+    # Write the report
+    final_report.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.MONTHLY_SPEND_GROWTH")
+    print("Wrote monthly_spend_growth to table MONTHLY_SPEND_GROWTH")
 
     # ## 7. Listing and cleaning up temp views
     #

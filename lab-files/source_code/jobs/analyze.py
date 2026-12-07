@@ -5,6 +5,7 @@ import os
 from pyspark.sql import SparkSession
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")
+OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "output")
 
 
 def run_aggregations():
@@ -29,8 +30,8 @@ def run_aggregations():
     from pyspark.sql.window import Window
 
 
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
-    transactions_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "transactions.csv"))
+    accounts_df = spark.read.parquet(os.path.join(OUTPUT_DIR, "clean", "accounts"))
+    transactions_df = spark.read.parquet(os.path.join(OUTPUT_DIR, "clean", "transactions"))
 
     print(f"Spark version: {spark.version}")
     print(f"Accounts: {accounts_df.count()} rows")
@@ -263,8 +264,8 @@ def run_date_utilities_sql():
     from pyspark.sql.types import IntegerType, StringType
 
 
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
-    transactions_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "transactions.csv"))
+    accounts_df = spark.read.parquet(os.path.join(OUTPUT_DIR, "clean", "accounts"))
+    transactions_df = spark.read.parquet(os.path.join(OUTPUT_DIR, "clean", "transactions"))
 
     print(f"Company      : Tasty Bytes Consulting")
     print(f"Spark        : {spark.version}")
@@ -541,6 +542,10 @@ def run_date_utilities_sql():
 
     print("=== Monthly top growth accounts — Tasty Bytes Consulting ===")
     final_report.show(20, truncate=False)
+
+    # Write the report
+    final_report.coalesce(1).write.mode("overwrite").option("header", "true").csv(os.path.join(OUTPUT_DIR, "reports", "monthly_spend_growth"))
+    print("Wrote monthly_spend_growth to output/reports/monthly_spend_growth/ (CSV)")
 
     # ## 7. Listing and cleaning up temp views
     #

@@ -5,6 +5,7 @@ import os
 from pyspark.sql import SparkSession
 
 DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "data")
+OUTPUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "output")
 
 
 def run_scd_patterns():
@@ -126,8 +127,8 @@ def run_scd_patterns():
     # | ACC009 | Type II | customer_name updated |
     # | ACC051 | new | Brand-new account |
 
-    # Load canonical accounts from CSV
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
+    # Load the clean accounts the ingest job wrote
+    accounts_df = spark.read.parquet(os.path.join(OUTPUT_DIR, "clean", "accounts"))
 
     # Source batch - 6 accounts from the latest extract
     src_cols = ['account_id', 'customer_name', 'account_type', 'opened_date', 'status', 'credit_limit']
@@ -305,6 +306,11 @@ def run_scd_patterns():
     fact_enriched.show(truncate=False)
     fact_enriched.printSchema()
 
+    # ## 7. Write the dimension
+
+    merged_df.write.mode("overwrite").parquet(os.path.join(OUTPUT_DIR, "dim_accounts"))
+    print("Wrote dim_accounts to output/dim_accounts/ (Parquet)")
+
 
 def run_functional_pipeline():
     # # 04 — Functional Transformation Pipeline
@@ -326,8 +332,8 @@ def run_functional_pipeline():
     from pyspark.sql.types import StringType
 
 
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
-    transactions_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "transactions.csv"))
+    accounts_df = spark.read.parquet(os.path.join(OUTPUT_DIR, "clean", "accounts"))
+    transactions_df = spark.read.parquet(os.path.join(OUTPUT_DIR, "clean", "transactions"))
 
     print(f"Company : Tasty Bytes Consulting")
     print(f"Spark   : {spark.version}")
@@ -543,6 +549,11 @@ def run_functional_pipeline():
         'transaction_id', 'account_id', 'customer_name', 'txn_type_label',
         'amount', 'amount_category', 'category_label', 'account_type',
     ).show(10, truncate=False)
+
+    # ## 7. Write the fact table
+
+    validated_df.write.mode("overwrite").partitionBy("year_month").parquet(os.path.join(OUTPUT_DIR, "fact_transactions"))
+    print("Wrote fact_transactions to output/fact_transactions/ (Parquet, partitioned by year_month)")
 
 
 if __name__ == "__main__":
