@@ -94,6 +94,8 @@ cd lab-files
 
 The most-used files are also in the guide's [assets folder](https://github.com/Snowflake-Labs/sfquickstarts/tree/master/site/sfguides/src/turn-your-apache-spark-workloads-into-ai-ready-data-products/assets) for viewing in the browser: `setup.sql`, the two CSV files, `pipeline.yml`, the orchestrator notebook (as `orchestrator-snowflake.ipynb`), and `turn-your-apache-spark-workloads-into-ai-ready-data-products.ipynb`. Use the zip for the lab itself, because the skill and the jobs rely on its folder layout.
 
+The same files are in the public repository [sfc-gh-bcarver/spark-workloads-data-products](https://github.com/sfc-gh-bcarver/spark-workloads-data-products). You can clone it instead of downloading the zip (`git clone https://github.com/sfc-gh-bcarver/spark-workloads-data-products.git`, then `cd spark-workloads-data-products/lab-files`), and you can connect it to a Snowflake workspace in the next section.
+
 The folder contains everything the lab needs:
 
 | Path | Purpose |
@@ -114,9 +116,39 @@ Do not edit the files in `source_code/`. They are the "before" state and must st
 
 In the simulated source environment, the original jobs read CSV files from the local `lab-files/data` folder, which stands in for the cloud storage a Spark cluster would read. A Snowflake workload cannot read either one, so you first create a stage to hold the same files.
 
+### Create a Workspace
+
+You run this lab's SQL and notebooks in [Workspaces](https://docs.snowflake.com/en/user-guide/ui-snowsight/workspaces), the editor in Snowsight. Choose one of these options.
+
+**Option A: Connect the lab repository (recommended).** A workspace connected to the lab's Git repository has every lab file in it, so you can open `setup.sql` and the notebooks directly in Snowflake.
+
+1. A Git workspace needs an API integration that allows the repository's URL. Creating one requires the `CREATE API INTEGRATION` privilege, which `ACCOUNTADMIN` has. In Snowsight, go to **Projects** > **Workspaces**, open **My Workspace**, select **+ Add New** > **SQL File**, and run:
+
+   ```sql
+   USE ROLE ACCOUNTADMIN;
+
+   CREATE API INTEGRATION IF NOT EXISTS LAB_GIT_API_INTEGRATION
+       API_PROVIDER = git_https_api
+       API_ALLOWED_PREFIXES = ('https://github.com/sfc-gh-bcarver/spark-workloads-data-products')
+       ENABLED = TRUE
+       COMMENT = 'Git access for the Spark migration quickstart';
+   ```
+
+2. In the **Workspaces** menu, select **From Git repository**.
+3. For **Repository URL**, enter `https://github.com/sfc-gh-bcarver/spark-workloads-data-products`.
+4. For **API Integration**, select `LAB_GIT_API_INTEGRATION`.
+5. For the authentication method, select **Public repository**. The repository is public, so no credentials are needed. You can't push changes back to it, which this lab doesn't need.
+6. Select **Create**.
+
+The lab files are under `lab-files/` in the new workspace. For more about Git workspaces, see [Integrate workspaces with a Git repository](https://docs.snowflake.com/en/user-guide/ui-snowsight/workspaces-git).
+
+**Option B: Use a workspace without Git.** In Snowsight, go to **Projects** > **Workspaces**. Use **My Workspace**, or select **+ Add New** in the **Workspaces** menu to create a new workspace. Then select **+ Add New** > **SQL File** to create a SQL file, and paste in the contents of `setup.sql` from your unzipped `lab-files` folder.
+
+Either way, you still need the unzipped `lab-files` folder on your computer: Snowflake CoCo runs the migration on those local files.
+
 ### Create the Objects
 
-Open a SQL worksheet in Snowsight, paste in the contents of `setup.sql`, and run it. It creates:
+In your workspace, open `lab-files/setup.sql` (Option A) or the SQL file you pasted it into (Option B). Select a role that can create a warehouse and a database, such as `ACCOUNTADMIN`, then run the whole file. It creates:
 
 - `LAB_WH`, an X-Small warehouse
 - `DEMO_DB.FINANCE`, a database and schema
