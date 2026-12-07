@@ -14,7 +14,12 @@ fork repo link: https://github.com/Snowflake-Labs/sfquickstarts/tree/master/site
 
 Your Spark code works, but it runs on a cluster you provision, tune, and pay for whether or not a job is running. Its output lands in files and print statements that analysts and AI tools can't use without another pipeline. Moving it to Snowflake looks like a rewrite. It does not have to be.
 
-In this quickstart you take a PySpark analytics pipeline for a fictional wealth management firm, Tasty Bytes Consulting, from a laptop to AI-ready data products on Snowflake. The pipeline is an orchestrator notebook and three Python jobs: `ingest` (schema enforcement, casting, and reject rows), `transform` (slowly changing dimensions and a functional pipeline), and `analyze` (aggregations, window functions, and date and SQL interoperability). You work through it in three stages:
+In this quickstart you take a PySpark analytics pipeline for a fictional wealth management firm, Tasty Bytes Consulting, from a cloud Spark service to AI-ready data products on Snowflake. The pipeline is an orchestrator notebook and three Python jobs: `ingest` (schema enforcement, casting, and reject rows), `transform` (slowly changing dimensions and a functional pipeline), and `analyze` (aggregations, window functions, and date and SQL interoperability).
+
+> NOTE:
+> In a real migration, this pipeline would run on a cloud Spark service, such as Amazon EMR, Databricks, or Google Cloud Dataproc, and read its data from cloud object storage. To keep the lab self-contained, that source environment is simulated: the jobs run on local PySpark (`local[*]`) and read CSV files from a local `data` folder in place of cloud storage. Apart from where the data is read from, which becomes a Snowflake stage either way, the migration steps are the same.
+
+You work through it in three stages:
 
 1. **Migrate with Snowflake CoCo.** The `spark-migration` skill in [Snowflake CoCo](https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code) assesses the workload and produces a readiness report. It then rewrites the code for [Snowpark Connect for Apache Spark™](https://docs.snowflake.com/en/developer-guide/snowpark-connect/snowpark-connect-overview), which runs your existing PySpark DataFrame code on the Snowflake engine, and optionally validates the result. You make the one decision it leaves to you: where the data lives.
 2. **Run it as a pipeline.** The skill deploys the three jobs as a [Code Bundle](https://docs.snowflake.com/en/developer-guide/code-bundles/code-bundles) on a warehouse. You chain them into a task graph on the [Pipeline Builder](https://docs.snowflake.com/en/user-guide/pipeline-builder/pipeline-builder-overview) canvas, and the orchestrator becomes a Snowflake Notebook that starts the graph and reports every stage from its run history. The result has no cluster, and it retries from the failed stage and can run on a schedule.
@@ -35,7 +40,7 @@ In this quickstart you take a PySpark analytics pipeline for a fictional wealth 
                                   governed tables ──► Cortex Analyst, AI Functions
 ```
 
-By the end, the same PySpark logic that ran on a laptop feeds governed tables that SQL users, analysts, and AI tools can use directly, with no change to the code.
+By the end, the same PySpark logic that ran on a Spark cluster feeds governed tables that SQL users, analysts, and AI tools can use directly, with no change to the code.
 
 > NOTE:
 > This guide uses the default **Snowpark Connect** path of the skill, which keeps the PySpark API (`withColumn`, `groupBy`, `spark.sql`). The skill also has an opt-in Snowpark API path that rewrites code to `snowflake.snowpark` snake_case calls. That path is not covered here. The prompts, issue codes, and output in this guide come from a run of the skill in November 2026 and may differ slightly in newer versions.
@@ -107,7 +112,7 @@ Do not edit the files in `source_code/`. They are the "before" state and must st
 <!-- ------------------------ -->
 ## Set Up Snowflake
 
-The original jobs run on a laptop and read CSV files from the local `lab-files/data` folder. A Snowflake workload cannot see your laptop's file system, so you first create a stage to hold the same files.
+In the simulated source environment, the original jobs read CSV files from the local `lab-files/data` folder, which stands in for the cloud storage a Spark cluster would read. A Snowflake workload cannot read either one, so you first create a stage to hold the same files.
 
 ### Create the Objects
 
@@ -141,7 +146,7 @@ You should see `accounts.csv` and `transactions.csv`.
 <!-- ------------------------ -->
 ## Review the Source Code
 
-The original code was written to run on a laptop. Each job builds a local session with `SparkSession.builder...master("local[*]")` in its `__main__` block and reads CSV files from the local `data` folder. Both need to change for Snowflake, and you will see exactly how in the migration step. Each job runs one or two demonstrations, one function each:
+The original code stands in for a workload on a cloud Spark service. To simulate that environment, each job builds a local session with `SparkSession.builder...master("local[*]")` in its `__main__` block and reads CSV files from the local `data` folder in place of cloud storage. Both need to change for Snowflake, and you will see exactly how in the migration step. Each job runs one or two demonstrations, one function each:
 
 | File | Functions | Patterns |
 |------|-----------|----------|
@@ -562,7 +567,7 @@ EXECUTE TASK GRAPH DEMO_DB.FINANCE.T_INGEST_GRAPH RETRY LAST;
 
 ### Check the Results
 
-Every bundle run is recorded. In Snowsight, go to **Transformation** > **Code Bundles** > `FINANCE_PIPELINE` > **Run history**, and open a run to see what the job printed. You can also ask the skill to show the bundle's run history, or open the graph from **Deployed Project** in Pipeline Builder and select its **Overview** tab for the graph's runs. To get the original output to compare with, run the PySpark source jobs on your laptop (`python jobs/ingest.py` from `source_code/`). Check these in particular:
+Every bundle run is recorded. In Snowsight, go to **Transformation** > **Code Bundles** > `FINANCE_PIPELINE` > **Run history**, and open a run to see what the job printed. You can also ask the skill to show the bundle's run history, or open the graph from **Deployed Project** in Pipeline Builder and select its **Overview** tab for the graph's runs. To get the original output to compare with, run the PySpark source jobs locally (`python jobs/ingest.py` from `source_code/`). Check these in particular:
 
 | Job | What to compare |
 |-----|-----------------|
@@ -581,7 +586,7 @@ Set **Desired state** back to **Suspended** and deploy when you finish testing, 
 <!-- ------------------------ -->
 ## Publish Curated Tables
 
-The jobs print their results, which is how they behaved on the laptop. On Snowflake, writing the cleaned data to tables makes it available to SQL users, governance policies, and AI tools without anyone rerunning the jobs.
+The jobs print their results, which is how they behaved in the source environment. On Snowflake, writing the cleaned data to tables makes it available to SQL users, governance policies, and AI tools without anyone rerunning the jobs.
 
 ### Add a Write Step
 
