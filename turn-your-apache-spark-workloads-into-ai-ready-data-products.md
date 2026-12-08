@@ -541,11 +541,22 @@ Pipeline Builder creates a project folder with a `manifest.yml` file, a `pipelin
 
    If the drawer has no field for arguments, add them in the YAML view described below.
 
-3. On the **Specification** tab, leave **Bundle type** at **None**. The task then uses the `code_bundle.yml` the skill wrote into the bundle: warehouse compute with `snowpark-connect` installed.
+3. On the **Specification** tab, give the task the same settings as the bundle's `code_bundle.yml`. Pipeline Builder can't read that file from a bundle created outside the project, so a task without its own specification shows **Missing specification for this task**:
+
+   | Setting | Value |
+   |---------|-------|
+   | **Bundle type** | Custom |
+   | **Compute type** | Warehouse |
+   | **Language** | Python |
+   | **Runtime version** | `3.11` |
+   | **Artifact repository** | `snowflake.snowpark.pypi_shared_repository` |
+   | **Requirements file** | `requirements-bundle.txt` |
+
+   If the tab's fields differ, add the `specification` block from the YAML below instead. The task then runs the bundle with warehouse compute and `snowpark-connect` installed.
 
 ### Chain the Other Tasks
 
-1. Hover over the `T_INGEST` card and select **+** on its outgoing connector. The new task uses the same bundle and specification.
+1. Hover over the `T_INGEST` card and select **+** on its outgoing connector. The new task uses the same bundle; check that its **Specification** tab has the same settings.
 2. Name it `DEMO_DB.FINANCE.T_TRANSFORM`, with **Entrypoint** `lab_entrypoint.py` and **Arguments** `transform`.
 3. Do the same from the `T_TRANSFORM` card for `DEMO_DB.FINANCE.T_ANALYZE`, with **Arguments** `analyze`.
 
@@ -578,6 +589,17 @@ definitions:
       entrypoint: lab_entrypoint.py
       arguments:
         - ingest
+      specification:
+        bundle:
+          type: custom
+          compute_type: warehouse
+          language: python
+          compute_options:
+            runtime_version: '3.11'
+          artifact_repositories:
+            - snowflake.snowpark.pypi_shared_repository
+          properties:
+            requirements_file: requirements-bundle.txt
 
   - resource: task
     name: DEMO_DB.FINANCE.T_TRANSFORM
@@ -589,6 +611,17 @@ definitions:
       entrypoint: lab_entrypoint.py
       arguments:
         - transform
+      specification:
+        bundle:
+          type: custom
+          compute_type: warehouse
+          language: python
+          compute_options:
+            runtime_version: '3.11'
+          artifact_repositories:
+            - snowflake.snowpark.pypi_shared_repository
+          properties:
+            requirements_file: requirements-bundle.txt
 ```
 
 `T_ANALYZE` follows the same pattern. To skip the canvas steps, paste the contents of the lab file into your project's `pipeline.yml`; the canvas redraws from the file. You can also ask Snowflake CoCo to build or change the pipeline with its `/pipeline-builder` skill.
