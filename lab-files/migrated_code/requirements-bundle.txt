@@ -1,2 +1,0 @@
-snowpark-connect
-pyspark==3.5.4

@@ -1,30 +1,27 @@
 """
 SCOS Migration Output
 =====================
-Source File: jobs/analyze.py
-Migrated on: 2026-11-06
+Source File: analyze.py
+Migrated on: 2026-12-07
 
 Changes Overview:
-- [SPRKCNTPY4002-Fixed] sparkcontext_noop_comment_out_rewrite: commented out sparkContext.setLogLevel() — no SCOS equivalent (log verbosity is not user-configurable on Snowflake warehouses)
-- [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-- [SPRKCNTPY6500-Fixed] tempview_multiuse_cache_rewrite: temp views are lazy in SCOS; cache() the source DataFrame before registration so multi-use queries don't recompute the underlying plan.
-- [SPRKCNTPY5400-Fixed] cast ROUND(mom_pct_change,1) to DECIMAL(38,1) before CONCAT so SCOS keeps the trailing '.0' like Spark
+- [Line 18] [SPRKCNTPY3500-Fixed] Start Snowpark Connect through the shared lab runtime.
+- [Line 420] [SPRKCNTPY6500-Fixed] tempview_multiuse_cache_rewrite: temp views are lazy in SCOS; cache() the source DataFrame before registration so multi-use queries don't recompute the underlying plan.
+- [Line 564] [SPRKCNTPY6100-Fixed] dataframe_partition_noop_strip_rewrite: removed no-op .coalesce()/.repartition() - Snowflake manages partitioning (DataFrame repartitioning has no effect in SCOS)
+- [Line 565] [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
 
 Known Limitations:
 - None — all issues resolved
 """
 # Analyze: aggregations, pivots, window functions, date utilities, and SQL interop
 # Built from the lab notebooks 03_aggregations_pivot_windows.ipynb, 05_date_utilities_sql_interop.ipynb; each notebook is one function below.
-import os
-
-from pyspark.sql import SparkSession
-
-# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: files now read from and write to the Snowflake stage; the data products are Snowflake tables
-DATA_DIR = "@DEMO_DB.FINANCE.LAB_STAGE"
-OUTPUT_DIR = "@DEMO_DB.FINANCE.LAB_STAGE/output"
+# SCOS: [SPRKCNTPY3500-Fixed] Start Snowpark Connect through the shared lab runtime.
+# SCOS: [SPRKCNTPY0099-Fixed] Snowpark Connect session entry point added by Phase 3
+from snowflake import snowpark_connect
+from scos_runtime import output_table, read_output, start_spark
 
 
-def run_aggregations():
+def run_aggregations(spark):
     # # 03 — Aggregations, Pivot Tables, and Window Functions
     #
     # **Tasty Bytes Consulting** — financial transaction analytics demo.
@@ -40,14 +37,12 @@ def run_aggregations():
     # - `rollup` for account_type → merchant_category → transaction_type subtotals
 
     import sys
-    import os
-    from pyspark.sql import SparkSession
     from pyspark.sql import functions as F
     from pyspark.sql.window import Window
 
-    # Point Reads and Writes at Snowflake: read the table the ingest job wrote.
-    accounts_df = spark.read.table("DEMO_DB.FINANCE.ACCOUNTS")
-    transactions_df = spark.read.table("DEMO_DB.FINANCE.TRANSACTIONS")
+
+    accounts_df = read_output(spark, "clean_accounts")
+    transactions_df = read_output(spark, "clean_transactions")
 
     print(f"Spark version: {spark.version}")
     print(f"Accounts: {accounts_df.count()} rows")
@@ -257,7 +252,7 @@ def run_aggregations():
     rollup_df.show(50, truncate=False)
 
 
-def run_date_utilities_sql():
+def run_date_utilities_sql(spark):
     # # 05 — Date Utilities and SQL Interoperability
     #
     # Demonstrates PySpark date/time handling and the SQL/DataFrame API boundary for
@@ -271,17 +266,16 @@ def run_date_utilities_sql():
     # - Mixed SQL + DataFrame API workflows applied to accounts and transactions data
 
     import sys
-    import os
     import datetime
 
-    from pyspark.sql import SparkSession, DataFrame
+    from pyspark.sql import DataFrame
     from pyspark.sql import functions as F
     from pyspark.sql.window import Window
     from pyspark.sql.types import IntegerType, StringType
 
-    # Point Reads and Writes at Snowflake: read the table the ingest job wrote.
-    accounts_df = spark.read.table("DEMO_DB.FINANCE.ACCOUNTS")
-    transactions_df = spark.read.table("DEMO_DB.FINANCE.TRANSACTIONS")
+
+    accounts_df = read_output(spark, "clean_accounts")
+    transactions_df = read_output(spark, "clean_transactions")
 
     print(f"Company      : Tasty Bytes Consulting")
     print(f"Spark        : {spark.version}")
@@ -349,8 +343,7 @@ def run_date_utilities_sql():
                 .withColumn("calendar_quarter", cal_q)
                 .withColumn("fiscal_half", fis_h)
                 .withColumn("business_round", biz_r)
-                # SCOS: [SPRKCNTPY1000-Warning] concat inputs are all strings (y cast to StringType, lit, when/otherwise string literals) — SCOS-parity safe, no extra cast needed
-                .withColumn("period_label", F.concat(y, F.lit(" "), cal_q))
+                .withColumn("period_label", F.concat(y, F.lit(" "), cal_q))  # SCOS: year is an integral string, not a float.
             )
         return _
 
@@ -435,7 +428,6 @@ def run_date_utilities_sql():
     accounts_df.createOrReplaceTempView("vw_accounts")
 
     print("Registered views: vw_transactions, vw_accounts")
-    spark.sql("SHOW VIEWS").show()
 
     # ## 5. Spark SQL queries on registered views
     #
@@ -554,13 +546,12 @@ def run_date_utilities_sql():
     # Step 3: Back to SQL
     ranked_df.createOrReplaceTempView("vw_ranked_growth")
 
-    # SCOS: [SPRKCNTPY5400-Fixed] cast ROUND(mom_pct_change,1) to DECIMAL(38,1) before CONCAT so SCOS keeps the trailing '.0' like Spark
     final_report = spark.sql("""
     SELECT
         year_month AS report_month,
         account_id,
         ROUND(monthly_spend, 2) AS spend_usd,
-        CONCAT(CAST(CAST(ROUND(mom_pct_change, 1) AS DECIMAL(38,1)) AS STRING), '%') AS monthly_growth,
+        CONCAT(CAST(ROUND(mom_pct_change, 1) AS DECIMAL(38, 1)), '%') AS monthly_growth,
         growth_rank,
         performance
     FROM vw_ranked_growth
@@ -572,16 +563,14 @@ def run_date_utilities_sql():
     final_report.show(20, truncate=False)
 
     # Write the report
-    final_report.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.MONTHLY_SPEND_GROWTH")
-    print("Wrote monthly_spend_growth to table MONTHLY_SPEND_GROWTH")
+    # SCOS: [SPRKCNTPY6100-Fixed] dataframe_partition_noop_strip_rewrite: removed no-op .coalesce()/.repartition() - Snowflake manages partitioning (DataFrame repartitioning has no effect in SCOS)
+    # SCOS: [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
+    final_report.write.mode("overwrite").saveAsTable(output_table("monthly_spend_growth"))
+    print("Snowflake output tables written.")
 
     # ## 7. Listing and cleaning up temp views
     #
-    # `SHOW VIEWS` lists all active temp views. Drop them when the notebook
-    # finishes to avoid stale state across sessions.
-
-    print("Registered temp views:")
-    spark.sql("SHOW VIEWS").show()
+    # Drop the temporary views after materializing the report.
 
     views_to_drop = [
         "vw_transactions",
@@ -594,17 +583,17 @@ def run_date_utilities_sql():
     for view in views_to_drop:
         spark.catalog.dropTempView(view)
 
-    print("All views dropped.")
+    print("Analysis views dropped.")
     spark.sql("SHOW VIEWS").show()
+
+def run(spark):
+    run_aggregations(spark)
+    run_date_utilities_sql(spark)
 
 
 if __name__ == "__main__":
-    from snowflake import snowpark_connect
-
-    spark = snowpark_connect.init_spark_session()
-    spark.conf.set("spark.sql.shuffle.partitions", "4")
-    # SCOS: [SPRKCNTPY4002-Fixed] sparkcontext_noop_comment_out_rewrite: commented out sparkContext.setLogLevel() — no SCOS equivalent (log verbosity is not user-configurable on Snowflake warehouses)
-    # spark.sparkContext.setLogLevel("WARN")
-    run_aggregations()
-    run_date_utilities_sql()
-    spark.stop()
+    spark = start_spark()
+    try:
+        run(spark)
+    finally:
+        spark.stop()

@@ -1,28 +1,23 @@
 """
 SCOS Migration Output
 =====================
-Source File: jobs/transform.py
-Migrated on: 2026-11-06
+Source File: transform.py
+Migrated on: 2026-12-07
 
 Changes Overview:
-- [SPRKCNTPY4002-Fixed] sparkcontext_noop_comment_out_rewrite: commented out sparkContext.setLogLevel() — no SCOS equivalent (log verbosity is not user-configurable on Snowflake warehouses)
-- [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
+- [Line 16] [SPRKCNTPY3500-Fixed] Start Snowpark Connect through the shared lab runtime.
+- [Line 319] [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
 
 Known Limitations:
 - None — all issues resolved
 """
 # Transform: slowly changing dimensions and a functional transformation pipeline
 # Built from the lab notebooks 02_scd_patterns.ipynb, 04_functional_pipeline.ipynb; each notebook is one function below.
-import os
-
-from pyspark.sql import SparkSession
-
-# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: files now read from and write to the Snowflake stage; the data products are Snowflake tables
-DATA_DIR = "@DEMO_DB.FINANCE.LAB_STAGE"
-OUTPUT_DIR = "@DEMO_DB.FINANCE.LAB_STAGE/output"
+# SCOS: [SPRKCNTPY3500-Fixed] Start Snowpark Connect through the shared lab runtime.
+from scos_runtime import output_table, read_output, start_spark
 
 
-def run_scd_patterns():
+def run_scd_patterns(spark):
     # # 02 — SCD Patterns and Audit Columns
     #
     # Demonstrates Slowly Changing Dimension (SCD) patterns using PySpark:
@@ -40,12 +35,12 @@ def run_scd_patterns():
     # batches are compared against the warehouse snapshot using SHA-256
     # fingerprints so that only genuinely changed records trigger upserts.
 
-    import os
     import datetime
 
-    from pyspark.sql import SparkSession, DataFrame
+    from pyspark.sql import DataFrame
     from pyspark.sql.functions import col, sha2, concat_ws, lit, when
     from pyspark.sql.types import StringType, BinaryType, TimestampType, BooleanType
+
 
     COMPANY_NAME = "Tasty Bytes Consulting"
     print(f'{COMPANY_NAME} — SCD Patterns demo')
@@ -141,8 +136,7 @@ def run_scd_patterns():
     # | ACC051 | new | Brand-new account |
 
     # Load the clean accounts the ingest job wrote
-    # Point Reads and Writes at Snowflake: read the table the ingest job wrote.
-    accounts_df = spark.read.table("DEMO_DB.FINANCE.ACCOUNTS")
+    accounts_df = read_output(spark, "clean_accounts")
 
     # Source batch - 6 accounts from the latest extract
     src_cols = ['account_id', 'customer_name', 'account_type', 'opened_date', 'status', 'credit_limit']
@@ -322,11 +316,12 @@ def run_scd_patterns():
 
     # ## 7. Write the dimension
 
-    merged_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.DIM_ACCOUNTS")
-    print("Wrote dim_accounts to table DIM_ACCOUNTS")
+    # SCOS: [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
+    merged_df.write.mode("overwrite").saveAsTable(output_table("dim_accounts"))
+    print("Snowflake output tables written.")
 
 
-def run_functional_pipeline():
+def run_functional_pipeline(spark):
     # # 04 — Functional Transformation Pipeline
     #
     # Demonstrates the functional composition pattern for building PySpark pipelines
@@ -340,14 +335,13 @@ def run_functional_pipeline():
     # - ETL timestamp metadata pattern
 
     import sys
-    import os
-    from pyspark.sql import SparkSession, DataFrame
+    from pyspark.sql import DataFrame
     from pyspark.sql import functions as F
     from pyspark.sql.types import StringType
 
-    # Point Reads and Writes at Snowflake: read the table the ingest job wrote.
-    accounts_df = spark.read.table("DEMO_DB.FINANCE.ACCOUNTS")
-    transactions_df = spark.read.table("DEMO_DB.FINANCE.TRANSACTIONS")
+
+    accounts_df = read_output(spark, "clean_accounts")
+    transactions_df = read_output(spark, "clean_transactions")
 
     print(f"Company : Tasty Bytes Consulting")
     print(f"Spark   : {spark.version}")
@@ -566,17 +560,18 @@ def run_functional_pipeline():
 
     # ## 7. Write the fact table
 
-    validated_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.FACT_TRANSACTIONS")
-    print("Wrote fact_transactions to table FACT_TRANSACTIONS")
+    # SCOS: [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
+    validated_df.write.mode("overwrite").saveAsTable(output_table("fact_transactions"))
+    print("Snowflake output tables written.")
+
+def run(spark):
+    run_scd_patterns(spark)
+    run_functional_pipeline(spark)
 
 
 if __name__ == "__main__":
-    from snowflake import snowpark_connect
-
-    spark = snowpark_connect.init_spark_session()
-    spark.conf.set("spark.sql.shuffle.partitions", "4")
-    # SCOS: [SPRKCNTPY4002-Fixed] sparkcontext_noop_comment_out_rewrite: commented out sparkContext.setLogLevel() — no SCOS equivalent (log verbosity is not user-configurable on Snowflake warehouses)
-    # spark.sparkContext.setLogLevel("WARN")
-    run_scd_patterns()
-    run_functional_pipeline()
-    spark.stop()
+    spark = start_spark()
+    try:
+        run(spark)
+    finally:
+        spark.stop()

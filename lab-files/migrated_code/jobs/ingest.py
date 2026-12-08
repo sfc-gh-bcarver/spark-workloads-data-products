@@ -1,30 +1,25 @@
 """
 SCOS Migration Output
 =====================
-Source File: jobs/ingest.py
-Migrated on: 2026-11-06
+Source File: ingest.py
+Migrated on: 2026-12-07
 
 Changes Overview:
-- [SPRKCNTPY4002-Fixed] sparkcontext_noop_comment_out_rewrite: commented out sparkContext.setLogLevel() — no SCOS equivalent (log verbosity is not user-configurable on Snowflake warehouses)
-- [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-- [SPRKCNTPY5400-Fixed] describe() replaced with explicit aggregates (double cast) - SCOS describe/summary stats diverge from Spark
-- [SPRKCNTPY6500-Fixed] tempview_multiuse_cache_rewrite: temp views are lazy in SCOS; cache() the source DataFrame before registration so multi-use queries don't recompute the underlying plan.
+- [Line 18] [SPRKCNTPY3500-Fixed] Start Snowpark Connect through the shared lab runtime.
+- [Line 59] [SPRKCNTPY3200-Fixed] Read typed CSV inputs from the configured stage.
+- [Line 194] [SPRKCNTPY6500-Fixed] tempview_multiuse_cache_rewrite: temp views are lazy in SCOS; cache() the source DataFrame before registration so multi-use queries don't recompute the underlying plan.
+- [Line 225] [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
 
 Known Limitations:
 - None — all issues resolved
 """
 # Ingest: schema enforcement, type casting, null handling, and reject rows
 # Built from the lab notebooks 01_data_ingestion_schema.ipynb; each notebook is one function below.
-import os
-
-from pyspark.sql import SparkSession
-
-# SCOS: [SPRKCNTPY3200-IO] spark_io_detect: files now read from and write to the Snowflake stage; the data products are Snowflake tables
-DATA_DIR = "@DEMO_DB.FINANCE.LAB_STAGE"
-OUTPUT_DIR = "@DEMO_DB.FINANCE.LAB_STAGE/output"
+# SCOS: [SPRKCNTPY3500-Fixed] Start Snowpark Connect through the shared lab runtime.
+from scos_runtime import input_path, output_table, start_spark
 
 
-def run_data_ingestion():
+def run_data_ingestion(spark):
     # # 01 — Data Ingestion and Schema Enforcement
     # ### Tasty Bytes Consulting — Financial Data Pipeline
     #
@@ -41,33 +36,35 @@ def run_data_ingestion():
     # - Reject-row separation for bad source records
     # - Per-column null profiling
 
-    import os
 
-    from pyspark.sql import SparkSession
     from pyspark.sql.functions import (
-        col, when, lit, trim, lower, to_date,
-        date_format, current_timestamp, sum as _sum,
+        col, when, trim, lower,
+        expr, current_timestamp, sum as _sum,
     )
     from pyspark.sql.types import (
         StructType, StructField,
-        StringType, IntegerType, DoubleType,
-        DecimalType, DateType, TimestampType, BooleanType,
+        StringType, IntegerType,
     )
 
-    # Point Reads and Writes at Snowflake: the local data folder is replaced by the stage.
+
 
     print(f"Pipeline: Tasty Bytes Consulting")
     print(f"Spark version: {spark.version}")
 
     # ## 1. Load data from CSV files
     #
-    # All source DataFrames are loaded from CSV files in the `data/` directory —
+    # All source DataFrames are loaded from CSV files in the configured Snowflake stage —
     # the single source of truth for Tasty Bytes Consulting reference data.
 
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    accounts_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "accounts.csv"))
-    # SCOS: [SPRKCNTPY3200-IO] spark_io_detect: file I/O — read from a path variable; on SCOS this must go through a Snowflake stage/table (external stage, storage integration, or COPY INTO an internal stage).
-    transactions_df = spark.read.option("header", "true").option("inferSchema", "true").csv(os.path.join(DATA_DIR, "transactions.csv"))
+    # SCOS: [SPRKCNTPY3200-Fixed] Read typed CSV inputs from the configured stage.
+    accounts_df = (spark.read.option("header", "true")
+                   .schema("account_id STRING, customer_name STRING, account_type STRING, "
+                           "opened_date STRING, status STRING, credit_limit STRING")
+                   .csv(input_path("accounts.csv")))
+    transactions_df = (spark.read.option("header", "true")
+                       .schema("transaction_id STRING, account_id STRING, amount DOUBLE, transaction_type STRING, "
+                               "transaction_date STRING, merchant_category STRING, description STRING")
+                       .csv(input_path("transactions.csv")))
 
     print("=== Raw record counts ===")
     print(f"  accounts    : {accounts_df.count()} rows")
@@ -82,8 +79,8 @@ def run_data_ingestion():
 
     accounts_typed = (
         accounts_df
-        .withColumn("opened_date", to_date(col("opened_date"), "yyyy-MM-dd"))
-        .withColumn("credit_limit", col("credit_limit").cast(DecimalType(18, 2)))
+        .withColumn("opened_date", expr("try_cast(opened_date AS DATE)"))
+        .withColumn("credit_limit", expr("try_cast(credit_limit AS DECIMAL(18, 2))"))
         .withColumn("account_type", trim(lower(col("account_type"))))
         .withColumn("status", trim(lower(col("status"))))
         .withColumn("etl_loaded_at", current_timestamp())
@@ -147,8 +144,8 @@ def run_data_ingestion():
 
     coerced_df = (
         raw_feed_df
-        .withColumn("opened_date", to_date(col("opened_date"), "yyyy-MM-dd"))
-        .withColumn("credit_limit", col("credit_limit").cast(DoubleType()))
+        .withColumn("opened_date", expr("try_cast(opened_date AS DATE)"))
+        .withColumn("credit_limit", expr("try_cast(credit_limit AS DOUBLE)"))
     )
 
     valid_df = coerced_df.dropna(subset=["opened_date", "credit_limit"])
@@ -168,13 +165,16 @@ def run_data_ingestion():
     def null_summary(df, label: str = ""):
         """Print null count and null % for every column in *df*."""
         total = df.count()
+        if total == 0:
+            print(f"=== Null summary: {label} (no rows) ===")
+            return
         null_counts = df.select([
             _sum(col(c).isNull().cast(IntegerType())).alias(c)
             for c in df.columns
         ]).collect()[0].asDict()
 
         rows = [
-            (c, null_counts[c], float(round(null_counts[c] / total * 100, 1)))
+            (c, null_counts[c], round(null_counts[c] / total * 100, 1))
             for c in df.columns
         ]
         result = spark.createDataFrame(rows, ["column", "null_count", "null_pct"])
@@ -187,21 +187,18 @@ def run_data_ingestion():
     null_summary(transactions_df, "transactions")
 
     print("=== Descriptive statistics: credit limits ===")
-    # SCOS: [SPRKCNTPY5400-Fixed] describe() replaced with explicit aggregates (double cast) - SCOS describe/summary stats diverge from Spark
-    from pyspark.sql import functions as _F
-    _cl = _F.col("credit_limit").cast("double")
-    accounts_enriched.agg(_F.count("credit_limit").alias("count"), _F.mean(_cl).alias("mean"), _F.stddev(_cl).alias("stddev"), _F.min("credit_limit").alias("min"), _F.max("credit_limit").alias("max")).show()
+    accounts_enriched.select("credit_limit").describe().show()
 
     print("=== Account distribution by credit tier ===")
     accounts_enriched.groupBy("credit_tier").count().orderBy("credit_tier").show()
+    # SCOS: [SPRKCNTPY6500-Fixed] tempview_multiuse_cache_rewrite: temp views are lazy in SCOS; cache() the source DataFrame before registration so multi-use queries don't recompute the underlying plan.
+    accounts_enriched.cache()
 
     # ## 6. Stage output — clean DataFrames ready for downstream use
     #
     # Register clean DataFrames as temp views so subsequent pipeline stages
     # (or SQL queries) can access them.
 
-    # SCOS: [SPRKCNTPY6500-Fixed] tempview_multiuse_cache_rewrite: temp views are lazy in SCOS; cache() the source DataFrame before registration so multi-use queries don't recompute the underlying plan.
-    accounts_enriched.cache()
     accounts_enriched.createOrReplaceTempView("stg_accounts")
     # SCOS: [SPRKCNTPY6500-Fixed] tempview_multiuse_cache_rewrite: temp views are lazy in SCOS; cache() the source DataFrame before registration so multi-use queries don't recompute the underlying plan.
     transactions_df.cache()
@@ -223,20 +220,29 @@ def run_data_ingestion():
     # ## 7. Write the stage outputs
     #
     # Clean accounts and transactions are the input to the downstream jobs.
-    # Rejected rows go to CSV so they can be reviewed and fixed at the source.
+    # Rejected rows go to a Snowflake table so they can be reviewed and fixed at the source.
 
-    accounts_enriched.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.ACCOUNTS")
-    transactions_df.write.mode("overwrite").saveAsTable("DEMO_DB.FINANCE.TRANSACTIONS")
-    reject_df.write.mode("overwrite").option("header", "true").csv(os.path.join(OUTPUT_DIR, "rejects"))
-    print(f"Wrote clean accounts and transactions to tables ACCOUNTS and TRANSACTIONS and rejected rows to {OUTPUT_DIR}/rejects (CSV)")
+    # SCOS: [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
+    accounts_enriched.write.mode("overwrite").saveAsTable(output_table("clean_accounts"))
+    # SCOS: [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
+    transactions_df.write.mode("overwrite").saveAsTable(output_table("clean_transactions"))
+    # SCOS: [SPRKCNTPY3200-Fixed] Persist the stage output as a Snowflake table.
+    reject_df.write.mode("overwrite").saveAsTable(output_table("rejects"))
+    print("Snowflake output tables written.")
+
+def run(spark):
+    # This lab intentionally sends invalid values to the rejects table.
+    previous_ansi = spark.conf.get("spark.sql.ansi.enabled")
+    spark.conf.set("spark.sql.ansi.enabled", "false")
+    try:
+        run_data_ingestion(spark)
+    finally:
+        spark.conf.set("spark.sql.ansi.enabled", previous_ansi)
 
 
 if __name__ == "__main__":
-    from snowflake import snowpark_connect
-
-    spark = snowpark_connect.init_spark_session()
-    spark.conf.set("spark.sql.shuffle.partitions", "4")
-    # SCOS: [SPRKCNTPY4002-Fixed] sparkcontext_noop_comment_out_rewrite: commented out sparkContext.setLogLevel() — no SCOS equivalent (log verbosity is not user-configurable on Snowflake warehouses)
-    # spark.sparkContext.setLogLevel("WARN")
-    run_data_ingestion()
-    spark.stop()
+    spark = start_spark()
+    try:
+        run(spark)
+    finally:
+        spark.stop()
