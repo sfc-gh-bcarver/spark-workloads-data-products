@@ -164,7 +164,9 @@ def run_data_ingestion(spark):
 
     def null_summary(df, label: str = ""):
         """Print null count and null % for every column in *df*."""
-        total = df.count()
+        # Lab fix (not from the skill): in a Code Bundle, count() returns a NumPy int64, and the
+        # NumPy float it produces below cannot be typed by createDataFrame. int() keeps it a Python number.
+        total = int(df.count())
         if total == 0:
             print(f"=== Null summary: {label} (no rows) ===")
             return

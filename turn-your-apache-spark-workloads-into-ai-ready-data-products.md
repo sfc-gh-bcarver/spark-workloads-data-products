@@ -439,9 +439,19 @@ bundle:
     requirements_file: requirements-bundle.txt
 ```
 
-### Add the Lab Launcher
+### Add the Lab Launcher and One Fix
 
-Before you approve the upload, copy `lab-files/migrated_code/tasty_bytes_code_bundle/lab_entrypoint.py` into your `tasty_bytes_code_bundle/` folder, next to `run_bundle.py`. It is the only file the lab adds to the skill's output.
+Before you approve the upload, make two changes in your `tasty_bytes_code_bundle/` folder:
+
+1. Copy `lab-files/migrated_code/tasty_bytes_code_bundle/lab_entrypoint.py` into it, next to `run_bundle.py`. It is the only file the lab adds to the skill's output.
+2. In `jobs/ingest.py`, in the `null_summary` function, wrap the row count in `int()`:
+
+   ```diff
+   -        total = df.count()
+   +        total = int(df.count())
+   ```
+
+   Inside a Code Bundle, `count()` returns a NumPy integer rather than a Python `int`. The null percentage computed from it is then a NumPy float, and `spark.createDataFrame` fails with `[CANNOT_INFER_TYPE_FOR_FIELD] Unable to infer the type of the field null_pct`. The skill's validation runs the client on your computer, where `count()` returns a Python `int`, so it does not catch this. Make the same change in `Output/jobs/ingest.py` if you plan to run the orchestrator notebook. The copies in `lab-files/migrated_code/` already have it.
 
 ### Upload and Create
 
@@ -466,7 +476,7 @@ EXECUTE CODE BUNDLE DEMO_DB.FINANCE.FINANCE_PIPELINE
     ARGUMENTS = ('ingest');
 ```
 
-The output shows the row counts, the rejected row, and the null profile from the ingest job, and the job creates `TASTY_BYTES_CLEAN_ACCOUNTS`, `TASTY_BYTES_CLEAN_TRANSACTIONS`, and `TASTY_BYTES_REJECTS`. To run all three stages in one call, use `ARGUMENTS = ('all')`.
+A successful run returns `NULL`; an error returns the job's traceback. What the job printed, its row counts, rejected row, and null profile, is in **Transformation** > **Code Bundles** > `FINANCE_PIPELINE` > **Run history**. The job creates `TASTY_BYTES_CLEAN_ACCOUNTS`, `TASTY_BYTES_CLEAN_TRANSACTIONS`, and `TASTY_BYTES_REJECTS`. To run all three stages in one call, use `ARGUMENTS = ('all')`.
 
 <!-- ------------------------ -->
 ## Build the Pipeline
@@ -639,7 +649,7 @@ A few behaviors can legitimately differ from open source Spark: `spark.sql.shuff
 
 To run the pipeline every night instead of on demand, open the graph's settings on the Pipeline Builder canvas (**Objects** > **Task graphs**). Set **Schedule** to **Cron** with `0 2 * * *` and your time zone, set **Desired state** to **Resumed**, and deploy again. The plan shows only the graph changing.
 
-Set **Desired state** back to **Suspended** and deploy when you finish testing, because a resumed graph runs on its schedule and uses credits.
+Set **Desired state** back to **Suspended** and deploy when you finish testing, because a resumed graph runs on its schedule and uses credits. Each run recreates the tables, which removes any policies attached to them; see [Govern the Data](#govern-the-data).
 
 <!-- ------------------------ -->
 ## Run from the Notebook (Optional)
@@ -729,6 +739,9 @@ CREATE OR REPLACE ROW ACCESS POLICY ACTIVE_ACCOUNTS_ONLY
 
 ALTER TABLE TASTY_BYTES_CLEAN_ACCOUNTS ADD ROW ACCESS POLICY ACTIVE_ACCOUNTS_ONLY ON (status);
 ```
+
+> NOTE:
+> The jobs write their tables with `saveAsTable` in overwrite mode, which recreates each table on every run, and a recreated table loses the policies attached to it. When this guide was tested, rerunning the pipeline left `TASTY_BYTES_CLEAN_ACCOUNTS` with no policies, and `LAB_ANALYST` saw every account unmasked. Run the two `ALTER TABLE` statements again after each pipeline run. In production, make applying the policies part of the pipeline, for example as a final task in the graph.
 
 ### Compare the Two Roles
 
@@ -904,6 +917,7 @@ Congratulations! You assessed a PySpark workload for Snowflake, migrated it to S
 This quickstart runs the pipeline on demand. To put a migrated workload into production:
 
 - Schedule the task graph, and run it as a dedicated service user with **Execute as user** in its task defaults, so policies resolve against that user.
+- Keep governance in place across runs: the jobs recreate their tables, so apply the policies in a final task of the graph, or change the writes to keep the table, for example with a `MERGE`.
 - Add a production target to the pipeline's `manifest.yml`, so the same `pipeline.yml` deploys to development and production.
 - Create the bundle from a Git-integrated stage with CI/CD, so each merge deploys a new bundle version.
 - Run the optional validation against representative data before cutover, if you skipped it here.
