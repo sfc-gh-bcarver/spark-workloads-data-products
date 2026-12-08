@@ -958,40 +958,22 @@ Congratulations! You assessed a PySpark workload for Snowflake, migrated it to S
 
 ### What You Built
 
-- A readiness assessment of a PySpark workload of one notebook and three jobs
-- A migrated copy of that workload running on Snowpark Connect
-- A data path from a stage to Snowflake tables that replaces the local input and output folders
-- A Code Bundle of the three jobs, packaged by the skill, chained in a Pipeline Builder task graph that stops at the first failure
-- Pipeline tables protected by a masking policy and a row access policy
-- A semantic view that Cortex Analyst uses to answer questions
-- Transaction classifications and segment summaries from `AI_CLASSIFY`, `AI_AGG`, and `AI_COMPLETE`
+- A migrated PySpark pipeline running as a Code Bundle in a Pipeline Builder task graph
+- Governed tables with a semantic view, queried with Cortex Analyst and Cortex AI Functions
 
 ### What You Learned
 
-- How to use the `spark-migration` skill to produce a category-based readiness report before migrating
-- How to read EWI codes and tell resolved items (`-Fixed`) from items that need your input
-- Which PySpark constructs change on Snowpark Connect and which stay exactly the same
-- How the skill replaces local file reads and writes with a stage and tables, and how to point them at your objects
-- How to run migrated jobs from a Code Bundle on a warehouse, and orchestrate them with a task graph built on the Pipeline Builder canvas
-- How to watch and retry a task graph run in Snowsight, and run the migrated orchestrator notebook as an alternative
-- How to check parity with the skill's optional validation flow
-- How Snowflake policies apply to Spark code running on Snowpark Connect, with no code change
-- How a semantic view lets Cortex Analyst answer questions over migrated data
-- How Cortex AI Functions classify and summarize text in SQL, under the same policies as the tables
+- How to assess and migrate a PySpark workload with the `spark-migration` skill
+- How to run migrated jobs as a Code Bundle and orchestrate them with a task graph
+- How Snowflake governance, semantic views, and Cortex AI apply to the migrated data with no code change
 
 ### Next Steps for Production
 
 This quickstart runs the pipeline on demand. To put a migrated workload into production:
 
-- Schedule the task graph, and run it as a dedicated service user with **Execute as user** in its task defaults, so policies resolve against that user.
-- Keep governance in place across runs: the jobs recreate their tables, so apply the policies in a final task of the graph, or change the writes to keep the table, for example with a `MERGE`.
-- Add a production target to the pipeline's `manifest.yml`, so the same `pipeline.yml` deploys to development and production.
-- Create the bundle from a Git-integrated stage with CI/CD, so each merge deploys a new bundle version.
-- Run the optional validation against representative data before cutover, if you skipped it here.
-- Add the dimension, fact, and report tables to the semantic view.
-- Add [data metric functions](https://docs.snowflake.com/en/user-guide/data-quality-working) to the pipeline's tables to monitor quality.
-- Replace `lab_entrypoint.py`'s defaults with your own stage and schema, or set the two variables per environment.
-- For jobs that take command-line arguments and hand data to each other through files, see the companion EMR guide.
+- Schedule the task graph and run it as a dedicated service user.
+- Keep governance across runs: apply the policies in a final task, because each run recreates the tables.
+- Deploy the bundle and the pipeline through CI/CD, with a production target in `manifest.yml`.
 
 ### Related Resources
 
