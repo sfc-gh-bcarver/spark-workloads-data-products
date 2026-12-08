@@ -824,7 +824,7 @@ As `LAB_ANALYST`, names show `*** MASKED ***` and only active accounts are retur
 <!-- ------------------------ -->
 ## Ask Questions with AI
 
-With the data in governed tables, business users can ask questions in plain language instead of waiting for someone to write a new notebook. A [semantic view](https://docs.snowflake.com/en/user-guide/views-semantic) describes the tables, their relationship, and the metrics, and Cortex Analyst uses it to answer questions.
+With the data in governed tables, business users can ask questions in plain language instead of waiting for someone to write a new notebook. A [semantic view](https://docs.snowflake.com/en/user-guide/views-semantic/overview) describes the tables, their relationship, and the metrics, and Cortex Analyst uses it to answer questions.
 
 > NOTE:
 > Cortex Analyst must be available in your account's region. See the [Cortex Analyst documentation](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst) for availability.
@@ -989,7 +989,7 @@ This quickstart runs the pipeline on demand. To put a migrated workload into pro
 - [EXECUTE TASK GRAPH](https://docs.snowflake.com/en/sql-reference/sql/execute-task-graph)
 - [View tasks and task graphs in Snowsight](https://docs.snowflake.com/en/user-guide/ui-snowsight-tasks)
 - [Masking policies](https://docs.snowflake.com/en/user-guide/security-column-ddm-intro)
-- [Semantic views](https://docs.snowflake.com/en/user-guide/views-semantic)
+- [Semantic views](https://docs.snowflake.com/en/user-guide/views-semantic/overview)
 - [Cortex Analyst](https://docs.snowflake.com/en/user-guide/snowflake-cortex/cortex-analyst)
 - [Cortex AI Functions](https://docs.snowflake.com/en/user-guide/snowflake-cortex/aisql)
 - [Snowflake CoCo documentation](https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code)
