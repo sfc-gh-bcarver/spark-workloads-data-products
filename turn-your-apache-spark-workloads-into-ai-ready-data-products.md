@@ -56,16 +56,11 @@ By the end, the same PySpark logic that ran on a Spark cluster feeds governed ta
 
 ### What You'll Learn
 
-- How to run a readiness assessment on a PySpark workload before committing to a migration
-- How to read the assessment report and the EWI (Error, Warning, Issue) codes the skill uses
-- What changes the skill makes to PySpark code for Snowpark Connect, and why
-- How the skill moves local file reads and writes to a Snowflake stage and tables, and how to point them at your objects
-- How to package migrated PySpark jobs as a Code Bundle with the skill and deploy it
-- How to build and deploy a task graph visually with Pipeline Builder, and watch it run in Snowsight
-- How to run the migrated orchestrator notebook in Snowflake instead
-- How to check each run's output in the Code Bundle run history, and optionally validate parity
-- How to govern the pipeline's tables with masking and row access policies, and query them with Cortex Analyst
-- How to classify and summarize the migrated data with Cortex AI Functions in SQL
+- How to assess and migrate a PySpark workload with the `spark-migration` skill in Snowflake CoCo
+- How to package migrated jobs as a Code Bundle
+- How to orchestrate them in Snowflake with a task graph built in Pipeline Builder
+- How to add a semantic view over the pipeline's tables
+- How to get value out of the data with Cortex Analyst and Cortex AI Functions
 
 ### What You'll Need
 
@@ -75,12 +70,8 @@ By the end, the same PySpark logic that ran on a Spark cluster feeds governed ta
 
 ### What You'll Build
 
-- A readiness assessment report for a PySpark workload of one notebook and three jobs
-- A migrated copy of the workload that runs on Snowpark Connect
-- A Code Bundle, packaged by the skill, that holds the three migrated jobs, and a Pipeline Builder task graph that runs them in order
-- Data products the pipeline writes as Snowflake tables, from clean accounts and transactions to a monthly spend-growth report
-- Governed account and transaction tables and a semantic view you can query in plain language
-- AI-generated budget categories and spending summaries built with Cortex AI Functions
+- A migrated PySpark pipeline running on Snowflake as a Code Bundle in a task graph
+- Governed, AI-ready tables with a semantic view, queried with Cortex Analyst and Cortex AI Functions
 
 <!-- ------------------------ -->
 ## Get the Lab Files
