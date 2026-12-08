@@ -150,6 +150,33 @@ LIST @DEMO_DB.FINANCE.LAB_STAGE;
 
 You should see `accounts.csv` and `transactions.csv`.
 
+#### Set Up Notebook Compute (Optional)
+
+You need this only if you run a notebook in Snowflake: the end-to-end notebook in the lab files, or the migrated orchestrator notebook. The main path of this guide, the Code Bundle and the task graph, runs on `LAB_WH` and does not use it.
+
+[Notebooks in Workspaces](https://docs.snowflake.com/en/user-guide/ui-snowsight/notebooks-in-workspaces/notebooks-in-workspaces-compute-setup) run on a compute pool, through a notebook service that you create the first time you connect a notebook. Accounts include a default pool, `SYSTEM_COMPUTE_POOL_CPU`. Check that your role can see it:
+
+```sql
+SHOW COMPUTE POOLS;
+```
+
+If `SYSTEM_COMPUTE_POOL_CPU` is listed, there is nothing to create. If not, run one of these as `ACCOUNTADMIN`. The first gives your role access to the default pool; the second creates a small pool for the lab. Both are also at the end of `setup.sql`:
+
+```sql
+GRANT USAGE ON COMPUTE POOL SYSTEM_COMPUTE_POOL_CPU TO ROLE <your_role>;
+
+-- or
+CREATE COMPUTE POOL IF NOT EXISTS LAB_NOTEBOOK_POOL
+    MIN_NODES = 1
+    MAX_NODES = 1
+    INSTANCE_FAMILY = CPU_X64_XS
+    AUTO_SUSPEND_SECS = 600
+    COMMENT = 'Notebook compute for the Spark migration quickstart';
+GRANT USAGE ON COMPUTE POOL LAB_NOTEBOOK_POOL TO ROLE <your_role>;
+```
+
+When you open a notebook, select **Connect** in its toolbar and create a notebook service on that pool. Choose a short idle timeout, such as 60 minutes, so the service suspends soon after you finish; it bills while it runs. The notebook's SQL still runs on `LAB_WH`.
+
 ### Snowflake CoCo Setup
 
 The migration runs in Snowflake CoCo, because the source code is on your computer, as it would be in a Git repository or on an engineer's machine in a real migration.
@@ -191,7 +218,7 @@ To see the original output, run the orchestrator locally, or the jobs on their o
 
 ### Assess the Workload
 
-An assessment tells you how much work a migration will be before you commit to it. The skill stops after the assessment by default so you can review it first.
+An assessment will give you an idea of how compatible your existing code already is with Snowflake, and build a plan for how to migrate it successfully. The skill stops after the assessment by default so you can review it first.
 
 #### Start the Skill
 
@@ -663,7 +690,7 @@ The migrated orchestrator notebook is the other way to run the pipeline in Snowf
 Both write the same tables, so use one or the other for a given run.
 
 1. In your workspace, select **+ Add New** > **Upload Folder**, and upload your migrated `Output/` folder (or `lab-files/migrated_code/`). The notebook expects `jobs/` and `notebooks/` side by side.
-2. Open `notebooks/00_orchestrator.ipynb`, and select a runtime with the `LAB_WH` warehouse.
+2. Open `notebooks/00_orchestrator.ipynb`, select **Connect**, and create or choose a notebook service on the compute pool from [Set Up Notebook Compute (Optional)](#set-up-notebook-compute-optional).
 3. Add a cell at the top that installs Snowpark Connect, which the notebook runtime doesn't include, and sets the two run settings:
 
    ```python
@@ -884,7 +911,10 @@ ALTER TASK GRAPH DEMO_DB.FINANCE.T_INGEST_GRAPH SUSPEND;
 DROP DATABASE IF EXISTS DEMO_DB;
 DROP WAREHOUSE IF EXISTS LAB_WH;
 DROP ROLE IF EXISTS LAB_ANALYST;
+DROP COMPUTE POOL IF EXISTS LAB_NOTEBOOK_POOL;  -- only if you created it
 ```
+
+Before you drop a compute pool, suspend or drop the notebook services on it: open a notebook, select **Connected**, then **Manage service**.
 
 `DROP DATABASE` also removes the Code Bundle, the task graph, the Pipeline Builder DCM project object, the stages, the pipeline's tables, the policies, and the semantic view, because they live in `DEMO_DB.FINANCE`. If you ran the optional validation, drop the test schemas it created when it offers to tear them down. Delete the `Conversion-SCOS-<timestamp>` output folder, and the `finance_pipeline` and uploaded `Output` folders in your workspace, if you no longer need them.
 
