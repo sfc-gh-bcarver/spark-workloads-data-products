@@ -104,9 +104,13 @@ Do not edit the files in `source_code/`. They are the "before" state and must st
 <!-- ------------------------ -->
 ## Set Up Snowflake
 
+You work in two places: a workspace in Snowsight, where you run SQL and notebooks, and Snowflake CoCo on your computer, where the migration runs next to the lab files.
+
+### Workspace Setup
+
 In the simulated source environment, the original jobs read CSV files from the local `lab-files/data` folder, which stands in for the cloud storage a Spark cluster would read. A Snowflake workload cannot read either one, so you first create a stage to hold the same files.
 
-### Create a Workspace
+#### Create a Workspace
 
 You run this lab's SQL and notebooks in [Workspaces](https://docs.snowflake.com/en/user-guide/ui-snowsight/workspaces), the editor in Snowsight.
 
@@ -117,7 +121,7 @@ You run this lab's SQL and notebooks in [Workspaces](https://docs.snowflake.com/
 > TIP:
 > If you keep the lab files in your own Git repository, you can connect it to a workspace instead, so every file opens directly in Snowflake. An administrator creates an API integration that allows the repository's URL (`CREATE API INTEGRATION ... API_PROVIDER = git_https_api`), and you then select **From Git repository** in the **Workspaces** menu. See [Integrate workspaces with a Git repository](https://docs.snowflake.com/en/user-guide/ui-snowsight/workspaces-git). You still need the files on your computer, because Snowflake CoCo runs the migration on local files.
 
-### Create the Objects
+#### Create the Objects
 
 In the SQL file with `setup.sql`, select a role that can create a warehouse and a database, such as `ACCOUNTADMIN`, then run the whole file. It creates:
 
@@ -125,7 +129,7 @@ In the SQL file with `setup.sql`, select a role that can create a warehouse and 
 - `DEMO_DB.FINANCE`, a database and schema
 - `DEMO_DB.FINANCE.LAB_STAGE`, an internal stage
 
-### Upload the Data
+#### Upload the Data
 
 Upload `accounts.csv` and `transactions.csv` to `LAB_STAGE` using either method.
 
@@ -146,8 +150,22 @@ LIST @DEMO_DB.FINANCE.LAB_STAGE;
 
 You should see `accounts.csv` and `transactions.csv`.
 
+### Snowflake CoCo Setup
+
+The migration runs in Snowflake CoCo, because the source code is on your computer, as it would be in a Git repository or on an engineer's machine in a real migration.
+
+1. Install Snowflake CoCo Desktop or the Snowflake CoCo CLI. See [Snowflake CoCo](https://docs.snowflake.com/en/user-guide/cortex-code/cortex-code).
+2. Connect it to the account you set up above. The skill deploys the Code Bundle through a [Snowflake CLI](https://docs.snowflake.com/en/developer-guide/snowflake-cli/index) connection, so check that one exists for this account with `snow connection list`.
+3. Open the unzipped `lab-files` folder: in the desktop app, open it as your folder; with the CLI, start `cortex` from inside it.
+
+The `spark-migration` skill comes with Snowflake CoCo, so there is nothing else to install. The optional validation step also needs PySpark and Java on your computer.
+
 <!-- ------------------------ -->
-## Review the Source Code
+## Execute the Migration
+
+Everything in this section runs in Snowflake CoCo on your computer: you review the source, assess and migrate it, configure the run, and deploy the result to Snowflake as a Code Bundle. The rest of the guide happens in Snowsight.
+
+### Review the Source Code
 
 The original code stands in for a workload on a cloud Spark service. To simulate that environment, each job builds a local session with `SparkSession.builder...master("local[*]")` in its `__main__` block, reads CSV files from the local `data` folder, and writes its results to a local `output` folder, both in place of cloud storage. All three need to change for Snowflake, and you will see exactly how in the migration step. Each job runs one or two demonstrations, one function each:
 
@@ -171,12 +189,11 @@ Like a production pipeline, each stage writes its results and the next stage rea
 
 To see the original output, run the orchestrator locally, or the jobs on their own in order with `python jobs/ingest.py`. It needs PySpark and Java.
 
-<!-- ------------------------ -->
-## Assess the Workload
+### Assess the Workload
 
 An assessment tells you how much work a migration will be before you commit to it. The skill stops after the assessment by default so you can review it first.
 
-### Start the Skill
+#### Start the Skill
 
 Open Snowflake CoCo in a terminal or the desktop app and enter a plain request:
 
@@ -186,7 +203,7 @@ Migrate my PySpark workload to Snowflake
 
 The `spark-migration` skill takes the Snowpark Connect path by default. If you already have saved settings it asks whether to reuse them; choose to create a new configuration.
 
-### Answer the Prompts
+#### Answer the Prompts
 
 The skill asks for five project fields in one message. Use values like these:
 
@@ -203,7 +220,7 @@ It then shows a summary of its settings. Choose **Use these settings**. Leave **
 > NOTE:
 > While the skill runs it starts a local progress dashboard and prints a `localhost` link. Open it to watch phases complete, or ignore it. You can ask for the link again at any time with "show me progress".
 
-### Read the Report
+#### Read the Report
 
 When the assessment finishes, the skill prints the paths of two files in a folder named `Conversion-SCOS-<timestamp>/Reports/` and a short summary:
 
@@ -233,12 +250,11 @@ The report also classifies the whole workload and lists complex patterns. For th
 
 Use the **Migration Plan** tab to see how the skill proposes to stage the work.
 
-<!-- ------------------------ -->
-## Run the Migration
+### Run the Migration
 
 Back in Snowflake CoCo, the skill asks whether to continue with the full migration from this assessment. Answer **yes**. It reuses the workspace it already built and resumes at the code rewrite phase, so nothing is re-scanned.
 
-### What Changed
+#### What Changed
 
 When the migration finishes, the migrated code is in `Conversion-SCOS-<timestamp>/Output/`, in the same `notebooks/` and `jobs/` layout, with one new file: `jobs/scos_runtime.py`. Compare one against its original; every edit the skill makes is annotated with a `# SCOS:` comment that names its EWI code.
 
@@ -316,19 +332,18 @@ def run(spark):
 
 Notice what did not change: the `pyspark` imports, `withColumn`, `groupBy`, window functions, `pivot`, `sha2`, the UDF, and the SQL are all untouched. That is the point of Snowpark Connect.
 
-### Review the Issue Report
+#### Review the Issue Report
 
 Open `Reports/Issues.csv`. Items ending in `-Fixed` were resolved by the skill. This workload has none left that need a code change from you.
 
-<!-- ------------------------ -->
-## Validate the Migration (Optional)
+### Validate the Migration (Optional)
 
 This step is optional. When the migration finishes, the skill asks whether to validate the migrated workload end-to-end. Validation is the skill's own parity check: it runs each original entrypoint on local PySpark and its migrated twin on Snowpark Connect against generated test data, then compares the results. Doing it here, before anything is deployed, means any fixes it makes are already in the code you deploy.
 
 > NOTE:
 > Validation takes longer than the rest of this guide and uses Snowflake compute. It creates its own uniquely named test schemas and asks before tearing anything down. It also needs a local PySpark and Java installation to run the originals.
 
-### Accept the Offer
+#### Accept the Offer
 
 When the skill asks:
 
@@ -345,14 +360,13 @@ Validate my Snowpark Connect migration in Conversion-SCOS-<timestamp> against th
 
 When you start it this way, point the original source at the folder whose layout mirrors the migrated `Output/` folder. A wrong original-source path is the most common reason validation stops early.
 
-### Read the Report
+#### Read the Report
 
 The skill groups the files into batches, validates each batch in its own git worktree, and merges the results into one validation report. For each entrypoint it reports whether the migrated output matched the original, and it lists any divergences or cases that need manual review.
 
 Fixes to migrated code are committed to the migration's deliverable branch, separately from test-only plumbing, so `Output/` stays the code you deploy. When this guide was written, all three jobs passed validation; the orchestrator notebook is not part of it. When validation finishes, continue with the run configuration below.
 
-<!-- ------------------------ -->
-## Configure the Run
+### Configure the Run
 
 The skill moved every file read and write to Snowflake, but it doesn't know which stage holds your data or which schema should hold the results. The migrated jobs read both from two settings and stop with an error if either is missing:
 
@@ -392,15 +406,14 @@ def main(argv):
 
 Because it uses `setdefault`, you can point the jobs at other objects by setting either variable before they run.
 
-<!-- ------------------------ -->
-## Deploy the Pipeline Bundle
+### Deploy the Pipeline Bundle
 
 The jobs go into one [Code Bundle](https://docs.snowflake.com/en/developer-guide/code-bundles/code-bundles), a versioned object that runs code non-interactively on a warehouse and records every run. Each task in the pipeline runs one stage from it.
 
 > NOTE:
 > Code Bundles are in preview and must be enabled for your account. Check before you start: `SHOW CODE BUNDLES;` returns an empty result when the feature is enabled and a syntax error when it is not.
 
-### Package the Bundle
+#### Package the Bundle
 
 In Snowflake CoCo, ask:
 
@@ -430,7 +443,7 @@ bundle:
     requirements_file: requirements-bundle.txt
 ```
 
-### Add the Lab Launcher and One Fix
+#### Add the Lab Launcher and One Fix
 
 Before you approve the upload, make two changes in your `tasty_bytes_code_bundle/` folder:
 
@@ -444,7 +457,7 @@ Before you approve the upload, make two changes in your `tasty_bytes_code_bundle
 
    Inside a Code Bundle, `count()` returns a NumPy integer rather than a Python `int`. The null percentage computed from it is then a NumPy float, and `spark.createDataFrame` fails with `[CANNOT_INFER_TYPE_FOR_FIELD] Unable to infer the type of the field null_pct`. The skill's validation runs the client on your computer, where `count()` returns a Python `int`, so it does not catch this. Make the same change in `Output/jobs/ingest.py` if you plan to run the orchestrator notebook. The copies in `lab-files/migrated_code/` already have it.
 
-### Upload and Create
+#### Upload and Create
 
 The skill asks before each change. Approve creating `@DEMO_DB.FINANCE.CODE_STAGE`, uploading the bundle folder, and `CREATE CODE BUNDLE`. Confirm the bundle exists:
 
@@ -454,7 +467,7 @@ SHOW CODE BUNDLES IN SCHEMA DEMO_DB.FINANCE;
 
 To deploy without the skill, upload the folder's files to `@DEMO_DB.FINANCE.CODE_STAGE/finance_pipeline/` and run `CREATE OR REPLACE CODE BUNDLE DEMO_DB.FINANCE.FINANCE_PIPELINE FROM '@DEMO_DB.FINANCE.CODE_STAGE/finance_pipeline/';`. The end-to-end notebook does exactly that.
 
-### Run One Stage
+#### Run One Stage
 
 Before building the graph, run the ingest stage on its own to confirm the bundle works:
 
